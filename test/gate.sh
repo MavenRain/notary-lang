@@ -13,8 +13,8 @@ for prog in examples/*.lang; do
 done
 echo "examples: $count checked, $fail failed"
 
-tmp=${TMPDIR:-/tmp}/langc-gate.$$
-mkdir -p "$tmp"
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/langc-gate.XXXXXXXX")
+trap 'rm -rf "$tmp"' EXIT
 awk 'BEGIN { printf "def deep : Nat := " } { } END {
   for (i = 0; i < 1100; i++) printf "("; printf "1"; for (i = 0; i < 1100; i++) printf ")"; print "" }' </dev/null >"$tmp/deep.lang"
 
@@ -179,7 +179,15 @@ echo "differential: $cases cases, $mismatches mismatches"
 # A Flag argument larger than 1 traps (langc eval refuses it with EVAL_ARGS).
 got=$(node test/run-wasm.mjs "$tmp/entries.wasm" pick 2 4 9 2>&1) || true
 [ "$got" = "trap" ] || { echo "FAIL wasm pick 2 4 9: want trap, got $got"; fail=$((fail + 1)); }
-rm -rf "$tmp"
+
+# The SQLite probe: the engine builds with TinyCC, and the schema draft of
+# docs/PLAN.md section 3 keeps one defs row.
+status=0
+got=$(build/probe/sqlite-probe "$tmp/notary.db" 2>&1) || status=$?
+case "$status:$got" in
+  "0:PROBE OK "*) echo "sqlite: $got" ;;
+  *) echo "FAIL sqlite-probe: exit $status, $got"; fail=$((fail + 1)) ;;
+esac
 
 # design/DESIGN.md keeps the USER request byte-exact, so the scan skips it.
 if rg -n -g '!design/DESIGN.md' '\x{2013}|\x{2014}' . >/dev/null; then

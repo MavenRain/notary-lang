@@ -8,8 +8,10 @@ TARGET = src/wasm.c
 SRC = src/main.c $(FRONT) $(TARGET)
 FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
 HEADERS = $(wildcard src/*.h src/front/*.h)
+# The SQLite amalgamation probe of slice S1. PIN gives the SQLite version.
+SQLITE_FLAGS = -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DQS=0 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DISABLE_INTRINSIC
 
-.PHONY: build check check-clang clean
+.PHONY: build check check-clang clean probe-sqlite
 
 build: build/langc build/fronttool
 
@@ -24,11 +26,24 @@ build/fronttool: $(FRONT_TOOL) $(HEADERS)
 	mkdir -p build
 	$(TCC) $(CFLAGS) -o build/fronttool $(FRONT_TOOL)
 
+build/probe/sqlite3.o: vendor/sqlite/sqlite3.c vendor/sqlite/sqlite3.h
+	mkdir -p build/probe
+	$(TCC) $(SQLITE_FLAGS) -c -o build/probe/sqlite3.o vendor/sqlite/sqlite3.c
+
+build/probe/sqlite-probe: probe/sqlite-probe.c build/probe/sqlite3.o
+	$(TCC) $(CFLAGS) -Ivendor/sqlite -o build/probe/sqlite-probe probe/sqlite-probe.c build/probe/sqlite3.o
+
+probe-sqlite: build/probe/sqlite-probe
+	@tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/notary-sqlite.XXXXXXXX") || exit; \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	build/probe/sqlite-probe "$$tmp/notary.db"
+
 check-clang: build/domain.c
 	$(CC) $(CLANG_FLAGS) $(SRC) build/domain.c
 	$(CC) $(CLANG_FLAGS) $(FRONT_TOOL)
+	$(CC) $(CLANG_FLAGS) -Ivendor/sqlite probe/sqlite-probe.c
 
-check: build/langc build/fronttool check-clang
+check: build/langc build/fronttool build/probe/sqlite-probe check-clang
 	sh test/gate.sh
 	sh test/review.sh
 	build/fronttool
