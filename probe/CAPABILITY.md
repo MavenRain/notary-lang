@@ -145,6 +145,12 @@ No command lists the axioms. A program cannot declare one:
 
 ## Consequences for M0
 
+Status 2026-12-01 (S2, Q-S2-14): items 2 to 4 are closed. An open
+no-overflow obligation of `natAdd` or `natMul` refuses with `REFUSE_TRAP`
+(Q-S2-2), an erased proof has no trap flag, the step and depth limits are
+host tool limits (Q-S2-3, `SPEC.md` O20), and `Path` replaces `Eq`
+(Q-S2-4, `SPEC.md` O21). The text below stays the S1 record.
+
 1. A program is one file, and the driver takes one path (section 2). From
    S3 the unit is the codebase database (`docs/PLAN.md` section 3); `langc
    add FILE` keeps the one-file input form.

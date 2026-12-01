@@ -100,6 +100,11 @@ The S1 rulings (USER 2026-11-30; the labels are verbatim in
   channels, the account-wide `MavenRain/.github/FUNDING.yml` applies. The
   x402 endpoint is a native `langc serve` built by TinyCC, with placeholder
   values.
+- Q-S2-5. Carried with the S2 port from rampart-lang Q-S0-22 (a). The USER
+  confirmed it with Q-S2-8 (2026-11-30). (a): R1 makes a trap a failure on
+  each target. S2 changes the differential row of `test/gate.sh` for Wasm:
+  a `trap` result is a failure. S5 does the same for C99, native and the ES
+  module.
 
 ## 2. The reading of R1 on the tcc-wasm kit
 
@@ -109,7 +114,11 @@ The kit traps today. bylaw-lang seeded from the same kit pin, and its
 argument decode, `br_table` range, filler `unreachable`, the guarded
 `i64.div_u`, stack depth, the `trap` result of `eval`). notary-lang removes
 the same ten sites in the same way (reading). The gate proves the result on
-each Wasm module with an opcode scan of the code section.
+each Wasm module with an opcode scan of the code section. T-9 (stack depth)
+has a static bound in S2 (Q-S2-13): the writer has one `call`, to function
+0 (the leaf allocator), so the call depth is at most 2, and
+`build/notraptool` refuses each other `call`. The cost record has no depth
+field.
 
 R1 also applies to each new target and each new base type (reading):
 

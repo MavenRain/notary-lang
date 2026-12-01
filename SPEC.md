@@ -19,7 +19,7 @@ codebase is one SQLite database of checked definitions. The key of a
 definition is the hash of its syntax tree (`docs/PLAN.md` section 3).
 Source text is an input format and an export view. The compiler writes
 the targets of `docs/PLAN.md` section 7. Today the kit writes only a Wasm
-MVP module. The host is TinyCC (`PIN`).
+MVP module with no trap opcode (S2). The host is TinyCC (`PIN`).
 
 Its type formers are F1 to F15 of `formers/FORMERS.md`, read as cell
 monads and their duals (`docs/PLAN.md` section 4). Its core data types and
@@ -74,14 +74,14 @@ the host form of each former.
 | F15 | PARTIAL: only the domain file declares an indexed family; a constructor takes the indices first; no field type refers to an index; the index erases on Wasm | `Fin n`, `Bytes n` and `Share n` (section 5) need an index. The host form of each: not ruled (slices S4, S7) | O15 |
 | F6 | DONE with a host limit: a fold over a run-time tree refuses with `REFUSE_RUNTIME_TREE` | The record is a Merkle mountain range (a tree). Its run-time form: not ruled (slice S4) | O15 |
 | F9 | DONE with a host limit: a function value at run time refuses with `REFUSE_RUNTIME_CLOSURE` | The entries are first order | none |
-| F12, F13 | DONE: `Eq` with `refl`, `symm`, `trans`, `transport` and `cong`; the host has no `Path` | The Cubical TT kernel port of S2 gives paths (Q-S1-4). The relation of `Eq` to the path type: not ruled (slice S2) | O21 |
+| F12, F13 | DONE: `Path A x y`, `PathP` and the interval `I`; `refl`, `sym`, `cong` and `funExt` are builtins; `trans` (by `hcomp`) and `transport` (by `transp`) are guest definitions; a path erases on Wasm | The Cubical TT kernel port of S2 gives paths (Q-S1-4). `Path` replaces `Eq` (Q-S2-4) | none |
 
 PLAN R5 reads the formers as cell monads and their duals (`docs/PLAN.md`
 section 4). Only finitary signatures are in (Q-S1-3). A family that is not
 a cell monad refuses with `REFUSE_CELL` (reading, from restrict-lang).
 
-One deviation from PLAN R1: `formers/tcc-wasm.md` keeps the trap flags of
-erased proofs. PLAN R1 removes them (`docs/PLAN.md` section 2; slice S2).
+S2 removed the one deviation from PLAN R1: an erased proof has no trap
+flag (`formers/tcc-wasm.md`; `docs/PLAN.md` section 2).
 
 ## 4. Structures
 
@@ -126,7 +126,9 @@ ruled" until the slice of its group.
 | encrypt, decrypt, `not`, `and`, `or`, `xor`, `mux` | not ruled (slice S7) | The TFHE gates. A bootstrap follows each binary gate (Q-S1-8, E-5; section 1). |
 | share, add, mul with a Beaver triple, open | not ruled (slice S7) | SPDZ. `open` checks the MAC and gives `Abort` on a bad MAC (Q-S1-9, E-6; section 1). |
 | `infer`, select, crossover, mutate, `amend`, prove and verify a `GovProof` | not ruled (slice S9) | Governance. `infer` is deterministic and greedy, with a fixed token bound. An amendment is a codebase transaction (section 1; `docs/PLAN.md` section 6). |
-| `natAdd`, `natSub`, `natMul`, `natEq`, `natLe` | `Nat -> Nat -> Nat`; `Nat -> Nat -> Flag` | Host operations of the kit. `natAdd` and `natMul` trap on u64 overflow today. S2 removes the trap (`docs/PLAN.md` section 2). |
+| `natAdd`, `natMul` | `(a b : Nat) -> AddFits a b -> Nat`, `(a b : Nat) -> MulFits a b -> Nat` | Addition and multiplication require evidence that the result fits in a u64. |
+| `addFits`, `mulFits` | `(a b : Nat) -> Option (AddFits a b)`, `(a b : Nat) -> Option (MulFits a b)` | Produce the evidence when the result fits and `none` on overflow. |
+| `natSub`, `natEq`, `natLe` | `Nat -> Nat -> Nat`, `Nat -> Nat -> Flag`, `Nat -> Nat -> Flag` | Subtraction saturates at zero. Equality and order return a `Flag`. |
 
 The roles (Q-S1-10): ZK proves each append and each amendment. FHE keeps
 the submission queue encrypted until the order is fixed. MPC holds the
@@ -135,17 +137,21 @@ of the n parties must join.
 
 ## 7. Target and instance encoding
 
-Today the compiler writes one Wasm MVP module (`docs/host/README.md`;
+Today the compiler writes one Wasm module with no trap opcode
+(`docs/host/README.md`;
 `probe/CAPABILITY.md` sections 1 and 5). An entry is exported by its name.
-Each parameter and each result is an i64. Types and universes erase. Proof
-contents erase, but their trap flags stay until S2. A `Proof` of the ZK
+Each parameter and each result is an i64. An entry with a `Flag`
+parameter uses multi-value to return the status followed by the value.
+Status 0 means success. Status 1 with value 0 means `Refused`.
+Other entries return one i64. Types and universes erase. Proof
+contents erase with no trap flag (S2). A `Proof` of the ZK
 group is data, not an erased proof.
 
 The targets of `docs/PLAN.md` section 7, with the slice of each:
 
 | Target | Form | Slice |
 |---|---|---|
-| Wasm | the kit writer, with no trap opcode | S5 |
+| Wasm | the kit writer, with no trap opcode | S2 (Q-S2-1) |
 | C99, native | portable source with unsigned fixed-width words; `langc build --native` compiles it with libtcc | S5 |
 | ES module | `BigInt` words, no `throw` | S5 |
 | PLONKish, AIR | one constraint IR, two printers | S6 |
@@ -178,16 +184,16 @@ and prints `PROBE OK sqlite 3.54.1 tables 5 defs 1 foreign_keys 0`.
 The probe requires a fresh database path and checks that SQLite rejects
 short hashes and text in the hash columns.
 
-The facts of `probe/CAPABILITY.md` that set the design: a program is one
-file; `natAdd` and `natMul` trap on u64 overflow, and the evaluator prints
-`trap`; the evaluator stops at a step limit and at a depth limit; the
-host has no `Path`; only the domain file declares a family.
+The S1 baseline in `probe/CAPABILITY.md` recorded one file per program,
+arithmetic traps on u64 overflow, evaluator step and depth limits, and
+family declarations restricted to the domain file. S2 adds `Path` and
+requires overflow evidence for addition and multiplication.
 
-The checks on the output (`test/gate.sh`): each module passes
-`wasm-validate` and `wasm-objdump -x`. The differential grid compares the
-Wasm result with `langc eval` on each case and must give 0 mismatches.
-There is no axiom report, because a program cannot declare an axiom (kit
-rule R2). S5 adds the opcode scan of `docs/PLAN.md` section 2.
+Each module in the differential gate (`test/gate.sh`) passes
+`wasm-validate`, `wasm-objdump -x` and the opcode scan in
+`build/notraptool`. The Wasm and evaluator results must agree on each
+case. A trap in either result fails the gate. Kit rule R2 prohibits
+programs from declaring axioms.
 
 ## 9. Open items
 
@@ -239,9 +245,12 @@ answers verbatim.
   (Q-S9-1). Not ruled (slice S9).
 - O20. The step limit of the evaluator under PLAN R1. Probe-forced
   (`probe/CAPABILITY.md` section 3): `docs/PLAN.md` section 2 lists the
-  stack depth, and it does not list the step limit. Not ruled (slice S2).
-- O21. `Eq` and the path type after the kernel port. Not ruled (slice
-  S2).
+  stack depth, and it does not list the step limit. RULED (Q-S2-3): the
+  step limit (`EVAL_FUEL`, 20000000 steps) and the depth limit
+  (`EVAL_DEPTH`, 2000) of `langc eval` are host tool limits, not run-time
+  errors of an accepted definition.
+- O21. `Eq` and the path type after the kernel port. RULED (Q-S2-4):
+  `Path` replaces `Eq`; the kernel has no `Eq` name.
 - O22. Foreign keys. Probe-forced (`probe/sqlite-probe.c` prints
   `foreign_keys 0`): SQLite does not enforce the `REFERENCES` clauses of
   the schema draft until the connection sets `PRAGMA foreign_keys = ON`.
@@ -253,4 +262,10 @@ The slices S1 to S11 of `docs/PLAN.md` section 9 are the milestones.
 
 Status 2026-11-30: S1 is complete. The USER ruled O1 to O14.
 `probe/CAPABILITY.md` is complete. The SQLite amalgamation probe gives
-`PROBE OK` with tcc, and `test/gate.sh` has a row for it. S2 is next.
+`PROBE OK` with tcc, and `test/gate.sh` has a row for it.
+
+Status 2026-12-01: S2 is complete. The USER ruled O20 and O21. The
+Cubical TT kernel port and the R1 checker give `REFUSE_TRAP`, the typed
+`Refused` result and a Wasm module with no trap opcode. The gate checks
+each module with `build/notraptool`, and a `trap` result fails the
+differential row. S3 is next.
