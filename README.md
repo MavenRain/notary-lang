@@ -33,3 +33,30 @@ seed. `docs/PLAN.md` holds the rulings, the slices and the open questions.
 - `docs/STATUS.md` and `docs/VALIDATION.md`: the status and the gate results.
 - `docs/host/README.md`: how to build and test the host kit, and how to
   replace the sample domain in `domain/`.
+
+## Codebase verbs
+
+The codebase is a SQLite file: `notary.db` in the current directory, or the
+file that `--db PATH` gives. The key of each definition is the hash of its
+checked term and its type.
+
+- `langc add PROG`: checks PROG, then writes its definitions, refs and names
+  in one transaction. It prints one line of counts.
+- `langc export DIR`: writes the program of the database to
+  `DIR/program.lang`.
+- `langc rename OLD NEW`: gives the definition of OLD the name NEW. The hash
+  does not change. The checker reads the renamed program before the commit.
+- `langc query FORM ARG`: reads the database. It prints one JSON object on
+  each line, in the order of name, then hash (history: in log order). No
+  match gives no line and exit 0. The forms:
+  - `name NAME`: the hash and the kind of NAME.
+  - `hash HEX`: the kind, the type hash and the names of the definition.
+  - `refs HEX`: each definition that HEX refers to directly, with its name
+    (empty when it has no name).
+  - `dependents HEX`: each named definition that refers to HEX, directly or
+    through other definitions.
+  - `history NAME`: each add or rename row of the log that names NAME.
+
+A fault gives one line `{"fault":VERB,"hash":...,"name":...,"constraint":...}`
+and exit 1, and the database does not change. When a different process holds
+the write lock for more than 1 s, the constraint is `busy`.

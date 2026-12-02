@@ -162,6 +162,37 @@ Reading, ruled in S1. The file is one SQLite database (`notary.db`).
 - Queries: `callers`, `dependents`, `type`, `find-by-signature` (an index
   on the type hash of the normalized signature).
 
+S3 rulings (2026-12-01, USER; `notary-lang-work/USER-ASK.md`):
+
+- Q-S3-1. The Poseidon2 instance of the paper: the BN254 scalar field,
+  width 3, sponge rate 2. The input is a version element 1, a length
+  element, then the bytes as 31-byte big-endian chunks. The KAT is
+  `permute(0, 1, 2)` of the HorizenLabs reference (`SPEC.md` O16).
+- Q-S3-2. Each open runs `PRAGMA foreign_keys = ON` and reads back 1, else
+  a fault (`SPEC.md` O22).
+- Q-S3-3 and Q-S3-5. The hash input is the canonical binary Core tree
+  (node tags, de Bruijn indices, the 32-byte hash of each reference, no
+  names, no comments). The definition hash is the Poseidon2 hash of the
+  term bytes and the 32-byte type hash. The type is a `defs` row of kind
+  `type`.
+- Q-S3-4. The verbs are `add`, `export`, `rename` and `query` (`name`,
+  `hash`, `refs`, `dependents`, `history`), with `--db PATH`; the default
+  is `notary.db` in the current directory. There is no raw SQL.
+- Q-S3-6. A same-type repoint checks each stored transitive dependent again
+  through the export text, and refuses on a failure.
+- Q-S3-7 to Q-S3-12. `txlog` has the columns `verb` and `names`
+  (`user_version` 1). `query` prints one JSON object on each line. The
+  busy timeout is 1000 ms, then a fault with the constraint `busy`.
+  `query dependents` gives the transitive named dependents in sorted
+  order. `rename` checks the exported program for bad names.
+- Q-S3-13 and Q-S3-14. The mutant set has 8 mutants (the `ROLLBACK`
+  mutant has one site in `src/db/store.c`). Gate row (12) pins the hash
+  lines of `test/db/base.lang` (encoding version 1), so a change of the
+  chunk order or of the version element turns it red. Each mutant turns a
+  gate row red (8 of 8).
+
+`fmt`, `callers`, `type`, `find-by-signature` and `mcp` stay in S10.
+
 ## 4. The type formers
 
 R5 is restrict-lang R1 with more words. The restrict-lang reading carries
@@ -269,6 +300,7 @@ asks it.
   BN254 width-3 parameters of the Poseidon2 paper, a sponge with rate 2,
   and the syntax tree packed as 31-byte big-endian chunks after a version
   element and a length element. (b) The USER gives the parameters.
+  RULED 2026-12-01 (USER): (a) (section 3; `SPEC.md` O16).
 - Q-S7-1 (S7). The SPDZ offline phase. (a) A dealer phase in `langc` for
   the test grid only, and the protocol reads triples and MAC key shares
   from a typed file whose source is out of scope. (b) An OT-based offline

@@ -1,0 +1,810 @@
+/* The export printer (S3 U3). See export.h. Tags: tree.c (encoding 1). */
+#define _POSIX_C_SOURCE 200809L
+#include "db/export.h"
+
+#include <fcntl.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "db/store.h"
+
+#define EX_HASH_BYTES 32u
+
+enum {
+  EX_NONE = 0x00, EX_VAR = 0x01, EX_DEF = 0x02, EX_ITEM = 0x03, EX_NAT = 0x04,
+  EX_UNIV = 0x05, EX_LAM = 0x06, EX_PI = 0x07, EX_SIGMA = 0x08, EX_APP = 0x09,
+  EX_OP = 0x0a, EX_PLAM = 0x0b, EX_PAPP = 0x0c, EX_PATHP = 0x0d, EX_IZERO = 0x0e,
+  EX_IONE = 0x0f, EX_INEG = 0x10, EX_IMEET = 0x11, EX_IJOIN = 0x12
+};
+
+enum { EX_OP_FAMILY = 1, EX_OP_CTOR = 2, EX_OP_PROJ = 3, EX_OP_FOLD = 4, EX_OP_CARRIER = 5, EX_OP_PLAIN = 6 };
+
+/* The print levels, loosest first (survey Q4). */
+enum { EX_LV_TERM, EX_LV_JOIN, EX_LV_MEET, EX_LV_PAPP, EX_LV_APP, EX_LV_ATOM };
+
+typedef struct ExNode ExNode;
+struct ExNode {
+  unsigned tag;
+  unsigned sub;
+  unsigned carrier;
+  uint64_t num; /* VAR index, NAT, UNIV level, PROJ field */
+  const unsigned char *hash; /* DEF: 32 bytes in the arena */
+  const char *name; /* ITEM, OP */
+  const ExNode *a;
+  const ExNode *b;
+  const ExNode **args;
+  uint32_t argc;
+};
+
+typedef struct {
+  Arena *arena;
+  const unsigned char *bytes;
+  size_t len;
+  size_t pos;
+  int failed;
+} ExReader;
+
+typedef struct {
+  char *text;
+  size_t len;
+  size_t cap;
+  int failed;
+} ExBuf;
+
+typedef struct {
+  const char *name;
+  const unsigned char *hash;
+} ExName;
+
+typedef struct {
+  const unsigned char *hash;
+  const ExNode *term;
+  const ExNode *type;
+  int emitted;
+} ExDef;
+
+typedef struct {
+  const Machine *m;
+  Arena *arena;
+  const ExName *names;
+  uint32_t name_count;
+  ExBuf *out;
+  const char **binders;
+  uint32_t depth;
+  uint32_t binder_cap;
+  const ExNode *root_term;
+  const ExNode *root_type;
+  const char *shape; /* the refused shape */
+} ExPrinter;
+
+/* Keywords, reserved names, time words (check.c:424) and interval builtins. */
+static const char *const EX_WORDS[] = {
+  "def", "rec", "fun", "family", "axiom", "Type", "Sigma", "state", "and", "cofamily",
+  "sealed", "law", "Bool", "Text", "Prop", "SProp", "now", "block", "timestamp", "time",
+  "clock", "epoch", "I", "i0", "i1", "Path", "PathP"
+};
+
+/* The PLAIN ops whose Core args are the surface args. The others refuse. */
+static const char *const EX_PLAIN_OK[] = {
+  "Sum", "Unit", "unit", "either", "inl", "inr", "pair", "first", "second", "some",
+  "none", "option", "len", "witness", "payload", "pack", "elim", "transp"
+};
+
+/* ---- decoder ---- */
+
+static unsigned ex_byte(ExReader *r) {
+  if (r->failed || r->pos >= r->len) {
+    r->failed = 1;
+    return 0;
+  }
+  return r->bytes[r->pos++];
+}
+
+static uint64_t ex_leb(ExReader *r) {
+  uint64_t value = 0;
+  unsigned shift = 0;
+  unsigned b = 0x80u;
+  while ((b & 0x80u) != 0 && !r->failed && shift < 64u) {
+    b = ex_byte(r);
+    value |= (uint64_t)(b & 0x7fu) << shift;
+    shift += 7u;
+  }
+  r->failed |= (b & 0x80u) != 0;
+  return value;
+}
+
+static uint64_t ex_be64(ExReader *r) {
+  uint64_t value = 0;
+  unsigned i;
+  for (i = 0; i < 8u; i++) value = (value << 8) | ex_byte(r);
+  return value;
+}
+
+static int ex_room(ExReader *r, uint64_t n) {
+  r->failed |= n > (uint64_t)(r->len - r->pos);
+  return !r->failed;
+}
+
+static const char *ex_text_field(ExReader *r) {
+  uint64_t n = ex_leb(r);
+  const char *text = NULL;
+  if (!ex_room(r, n)) return NULL;
+  text = arena_strndup(r->arena, (const char *)r->bytes + r->pos, (size_t)n);
+  r->pos += (size_t)n;
+  r->failed |= text == NULL;
+  return text;
+}
+
+static const unsigned char *ex_hash_field(ExReader *r) {
+  const unsigned char *h = r->bytes + r->pos;
+  if (!ex_room(r, EX_HASH_BYTES)) return NULL;
+  r->pos += EX_HASH_BYTES;
+  return h;
+}
+
+static const ExNode *ex_node(ExReader *r);
+
+/* LEB argc, then the args. Each arg takes at least one byte. */
+static void ex_args(ExReader *r, ExNode *n) {
+  uint64_t count = ex_leb(r);
+  uint32_t i;
+  if (!ex_room(r, count)) return;
+  n->argc = (uint32_t)count;
+  n->args = count == 0 ? NULL : arena_alloc(r->arena, sizeof *n->args * (size_t)count);
+  r->failed |= count != 0 && n->args == NULL;
+  for (i = 0; i < n->argc && !r->failed; i++) n->args[i] = ex_node(r);
+}
+
+static void ex_op(ExReader *r, ExNode *n) {
+  n->sub = ex_byte(r);
+  switch (n->sub) {
+    case EX_OP_FAMILY:
+    case EX_OP_CTOR:
+    case EX_OP_FOLD:
+    case EX_OP_PLAIN:
+      n->name = ex_text_field(r);
+      break;
+    case EX_OP_PROJ:
+      n->name = ex_text_field(r);
+      n->num = ex_leb(r);
+      break;
+    case EX_OP_CARRIER:
+      n->name = ex_text_field(r);
+      n->carrier = ex_byte(r);
+      break;
+    default:
+      r->failed = 1;
+      return;
+  }
+  ex_args(r, n);
+}
+
+static void ex_fields(ExReader *r, ExNode *n) {
+  switch (n->tag) {
+    case EX_VAR: n->num = ex_leb(r); return;
+    case EX_DEF: n->hash = ex_hash_field(r); return;
+    case EX_ITEM: n->name = ex_text_field(r); return;
+    case EX_NAT:
+    case EX_UNIV: n->num = ex_be64(r); return;
+    case EX_LAM:
+    case EX_PI:
+    case EX_SIGMA:
+    case EX_APP:
+    case EX_PLAM:
+    case EX_IMEET:
+    case EX_IJOIN:
+      n->a = ex_node(r);
+      n->b = ex_node(r);
+      return;
+    case EX_INEG: n->a = ex_node(r); return;
+    case EX_OP: ex_op(r, n); return;
+    case EX_PAPP:
+    case EX_PATHP:
+      n->a = ex_node(r);
+      n->b = ex_node(r);
+      ex_args(r, n);
+      return;
+    case EX_IZERO:
+    case EX_IONE: return;
+    default: r->failed = 1; return;
+  }
+}
+
+/* NULL for the absent tag; NULL with r->failed set on a bad tree. */
+static const ExNode *ex_node(ExReader *r) {
+  unsigned tag = ex_byte(r);
+  ExNode *n = NULL;
+  if (r->failed || tag == EX_NONE) return NULL;
+  n = arena_alloc(r->arena, sizeof *n);
+  if (n == NULL) {
+    r->failed = 1;
+    return NULL;
+  }
+  memset(n, 0, sizeof *n);
+  n->tag = tag;
+  ex_fields(r, n);
+  return r->failed ? NULL : n;
+}
+
+static const ExNode *ex_decode(Arena *arena, const void *blob, int size, int *ok) {
+  ExReader r;
+  unsigned char *copy = size > 0 ? arena_alloc(arena, (size_t)size) : NULL;
+  const ExNode *root = NULL;
+  *ok = copy != NULL && blob != NULL;
+  if (!*ok) return NULL;
+  memcpy(copy, blob, (size_t)size);
+  r.arena = arena;
+  r.bytes = copy;
+  r.len = (size_t)size;
+  r.pos = 0;
+  r.failed = 0;
+  root = ex_node(&r);
+  *ok = !r.failed && r.pos == r.len && root != NULL;
+  return root;
+}
+
+/* ---- output buffer ---- */
+
+static int ex_grow(ExBuf *b, size_t want) {
+  size_t cap = b->cap == 0 ? 256u : b->cap;
+  char *grown = NULL;
+  if (want <= b->cap) return 1;
+  while (cap < want) cap *= 2u;
+  grown = realloc(b->text, cap);
+  b->failed |= grown == NULL;
+  b->text = grown == NULL ? b->text : grown;
+  b->cap = grown == NULL ? b->cap : cap;
+  return grown != NULL;
+}
+
+static void ex_put(ExBuf *b, const char *s) {
+  size_t n = strlen(s);
+  if (b->failed || !ex_grow(b, b->len + n + 1u)) return;
+  memcpy(b->text + b->len, s, n + 1u);
+  b->len += n;
+}
+
+/* ---- names ---- */
+
+static int ex_same(const char *a, const char *b) {
+  return a != NULL && b != NULL && strcmp(a, b) == 0;
+}
+
+static int ex_in_tree(const ExNode *n, const char *name) {
+  uint32_t i;
+  int hit = 0;
+  if (n == NULL) return 0;
+  hit = ex_same(n->name, name) || ex_in_tree(n->a, name) || ex_in_tree(n->b, name);
+  for (i = 0; i < n->argc && !hit; i++) hit = ex_in_tree(n->args[i], name);
+  return hit;
+}
+
+static int ex_ctor_has(const CtorInfo *c, const char *name) {
+  uint32_t j;
+  int hit = ex_same(c->name, name);
+  for (j = 0; j < c->field_count && !hit; j++) hit = ex_same(c->fields[j].name, name);
+  return hit;
+}
+
+static int ex_machine_has(const Machine *m, const char *name) {
+  uint32_t i;
+  int hit = 0;
+  for (i = 0; i < m->def_count && !hit; i++) hit = ex_same(m->defs[i].name, name);
+  for (i = 0; i < m->family_count && !hit; i++) hit = ex_same(m->families[i].name, name);
+  for (i = 0; i < m->ctor_count && !hit; i++) hit = ex_ctor_has(&m->ctors[i], name);
+  return hit;
+}
+
+/* Locals resolve first (check.c:2704): a binder name must not hide a name
+   that the def uses, and it must not be a word of the lexer or checker. */
+static int ex_taken(const ExPrinter *p, const char *name) {
+  size_t i;
+  int hit = 0;
+  for (i = 0; i < sizeof EX_WORDS / sizeof EX_WORDS[0] && !hit; i++) hit = ex_same(EX_WORDS[i], name);
+  for (i = 0; i < p->name_count && !hit; i++) hit = ex_same(p->names[i].name, name);
+  return hit || ex_machine_has(p->m, name) || ex_in_tree(p->root_term, name) || ex_in_tree(p->root_type, name);
+}
+
+static const char *ex_fresh(const ExPrinter *p) {
+  static const char letters[] = "xyzw";
+  char text[32];
+  size_t i;
+  for (i = 0; i < 4u; i++) {
+    snprintf(text, sizeof text, "%c%u", letters[i], (unsigned)p->depth);
+    if (!ex_taken(p, text)) return arena_strndup(p->arena, text, strlen(text));
+  }
+  return NULL;
+}
+
+static const char *ex_name_of(const ExPrinter *p, const unsigned char *hash) {
+  uint32_t i;
+  for (i = 0; i < p->name_count; i++) {
+    if (memcmp(p->names[i].hash, hash, EX_HASH_BYTES) == 0) return p->names[i].name;
+  }
+  return NULL;
+}
+
+static int ex_plain_ok(const char *name) {
+  size_t i;
+  int hit = 0;
+  for (i = 0; i < sizeof EX_PLAIN_OK / sizeof EX_PLAIN_OK[0] && !hit; i++) hit = ex_same(EX_PLAIN_OK[i], name);
+  return hit;
+}
+
+/* ---- printer ---- */
+
+static int ex_refuse(ExPrinter *p, const char *shape) {
+  p->shape = p->shape == NULL ? shape : p->shape;
+  return 0;
+}
+
+static int ex_refuse_op(ExPrinter *p, const char *what, const char *name) {
+  char text[128];
+  snprintf(text, sizeof text, "%s %s", what, name == NULL ? "?" : name);
+  return ex_refuse(p, arena_strndup(p->arena, text, strlen(text)));
+}
+
+static int ex_text(ExPrinter *p, const char *s) {
+  ex_put(p->out, s);
+  return 1;
+}
+
+static int ex_push(ExPrinter *p, const char *name) {
+  if (name == NULL || p->depth >= p->binder_cap) return ex_refuse(p, "no fresh binder name");
+  p->binders[p->depth++] = name;
+  return 1;
+}
+
+static int ex_pop(ExPrinter *p, int ok) {
+  p->depth -= ok && p->depth > 0 ? 1u : 0u;
+  return ok;
+}
+
+static int ex_uses(const ExNode *n, uint64_t k) {
+  uint32_t i;
+  int hit = 0;
+  if (n == NULL) return 0;
+  switch (n->tag) {
+    case EX_VAR: return n->num == k;
+    case EX_LAM:
+    case EX_PI:
+    case EX_SIGMA:
+    case EX_PLAM:
+    case EX_PATHP:
+      hit = ex_uses(n->a, k) || ex_uses(n->b, k + 1u);
+      break;
+    default:
+      hit = ex_uses(n->a, k) || ex_uses(n->b, k);
+      break;
+  }
+  for (i = 0; i < n->argc && !hit; i++) hit = ex_uses(n->args[i], k);
+  return hit;
+}
+
+static int ex_level(const ExNode *n) {
+  switch (n->tag) {
+    case EX_LAM:
+    case EX_PLAM:
+    case EX_PI: return EX_LV_TERM;
+    case EX_IJOIN: return EX_LV_JOIN;
+    case EX_IMEET: return EX_LV_MEET;
+    case EX_PAPP: return EX_LV_PAPP;
+    case EX_APP:
+    case EX_UNIV:
+    case EX_SIGMA:
+    case EX_PATHP: return EX_LV_APP;
+    case EX_OP: return n->argc == 0 ? EX_LV_ATOM : EX_LV_APP;
+    default: return EX_LV_ATOM;
+  }
+}
+
+static int ex_print(ExPrinter *p, const ExNode *n, int need);
+
+/* A head must infer: a fun with no binder type does not (check.c:3023). */
+static int ex_head(ExPrinter *p, const ExNode *n, int need) {
+  int bare = n != NULL && (n->tag == EX_LAM || n->tag == EX_PLAM) && n->a == NULL;
+  return bare ? ex_refuse(p, "fun with no binder type at a head") : ex_print(p, n, need);
+}
+
+/* `(NAME : A)`. */
+static int ex_binder(ExPrinter *p, const char *name, const ExNode *a) {
+  return ex_text(p, "(") && ex_text(p, name) && ex_text(p, " : ") && ex_print(p, a, EX_LV_TERM) && ex_text(p, ")");
+}
+
+static int ex_lam(ExPrinter *p, const ExNode *n) {
+  const char *name = ex_fresh(p);
+  int ok = name != NULL ? ex_text(p, "fun ") : ex_refuse(p, "no fresh binder name");
+  ok = ok && (n->a == NULL ? ex_text(p, name) : ex_binder(p, name, n->a));
+  ok = ok && ex_text(p, " => ") && ex_push(p, name);
+  return ex_pop(p, ok && ex_print(p, n->b, EX_LV_TERM));
+}
+
+static int ex_pi(ExPrinter *p, const ExNode *n) {
+  const char *name = ex_fresh(p);
+  int ok = name != NULL ? 1 : ex_refuse(p, "no fresh binder name");
+  ok = ok && (ex_uses(n->b, 0) ? ex_binder(p, name, n->a) : ex_print(p, n->a, EX_LV_JOIN));
+  ok = ok && ex_text(p, " -> ") && ex_push(p, name);
+  return ex_pop(p, ok && ex_print(p, n->b, EX_LV_TERM));
+}
+
+static int ex_sigma(ExPrinter *p, const ExNode *n) {
+  const char *name = ex_fresh(p);
+  int ok = name != NULL ? ex_text(p, "Sigma ") : ex_refuse(p, "no fresh binder name");
+  ok = ok && ex_binder(p, name, n->a) && ex_text(p, " ") && ex_push(p, name);
+  return ex_pop(p, ok && ex_print(p, n->b, EX_LV_ATOM));
+}
+
+/* PATHP: a absent, b the line under the binder, args the two ends. Path and
+   PathP give the same bytes: print PathP (survey2). */
+static int ex_pathp(ExPrinter *p, const ExNode *n) {
+  const char *name = ex_fresh(p);
+  int ok = n->a == NULL && n->argc == 2u ? 1 : ex_refuse(p, "PathP with a binder type");
+  ok = ok && (name != NULL ? 1 : ex_refuse(p, "no fresh binder name"));
+  ok = ok && ex_text(p, "PathP (fun ") && ex_text(p, name) && ex_text(p, " => ") && ex_push(p, name);
+  ok = ex_pop(p, ok && ex_print(p, n->b, EX_LV_TERM)) && ex_text(p, ") ");
+  return ok && ex_print(p, n->args[0], EX_LV_ATOM) && ex_text(p, " ") && ex_print(p, n->args[1], EX_LV_ATOM);
+}
+
+static const CtorInfo *ex_ctor_named(const Machine *m, const char *name) {
+  uint32_t i;
+  for (i = 0; i < m->ctor_count; i++) {
+    if (ex_same(m->ctors[i].name, name)) return &m->ctors[i];
+  }
+  return NULL;
+}
+
+static const CtorInfo *ex_ctor_with_field(const Machine *m, const char *field) {
+  uint32_t i;
+  uint32_t j;
+  for (i = 0; i < m->ctor_count; i++) {
+    for (j = 0; j < m->ctors[i].field_count; j++) {
+      if (ex_same(m->ctors[i].fields[j].name, field)) return &m->ctors[i];
+    }
+  }
+  return NULL;
+}
+
+/* PROJ: the field name; find_known takes the first ctor with that field
+   name (check.c:2597-2607), so a shared name refuses. */
+static int ex_proj_word(ExPrinter *p, const ExNode *n) {
+  const CtorInfo *c = ex_ctor_named(p->m, n->name);
+  const char *field = c != NULL && n->num < c->field_count ? c->fields[n->num].name : NULL;
+  int ok = field != NULL && ex_ctor_with_field(p->m, field) == c;
+  return ok ? ex_text(p, field) : ex_refuse_op(p, "projection of", n->name);
+}
+
+static int ex_op_word(ExPrinter *p, const ExNode *n) {
+  int dotted = n->name == NULL || strchr(n->name, '.') != NULL;
+  if (dotted) return ex_refuse_op(p, "op name", n->name);
+  switch (n->sub) {
+    case EX_OP_FAMILY:
+    case EX_OP_CTOR: return ex_text(p, n->name);
+    case EX_OP_PLAIN: return ex_plain_ok(n->name) ? ex_text(p, n->name) : ex_refuse_op(p, "op", n->name);
+    case EX_OP_PROJ: return ex_proj_word(p, n);
+    case EX_OP_FOLD: return ex_refuse_op(p, "fold of family", n->name);
+    case EX_OP_CARRIER: return ex_refuse_op(p, "carrier op", n->name);
+    default: return ex_refuse(p, "unknown op kind");
+  }
+}
+
+static int ex_op_print(ExPrinter *p, const ExNode *n) {
+  uint32_t i;
+  int ok = ex_op_word(p, n);
+  for (i = 0; i < n->argc && ok; i++) ok = ex_text(p, " ") && ex_print(p, n->args[i], EX_LV_ATOM);
+  return ok;
+}
+
+static int ex_var(ExPrinter *p, uint64_t index) {
+  if (index >= p->depth) return ex_refuse(p, "open variable");
+  return ex_text(p, p->binders[p->depth - 1u - (uint32_t)index]);
+}
+
+static int ex_def_ref(ExPrinter *p, const unsigned char *hash) {
+  const char *name = ex_name_of(p, hash);
+  return name == NULL ? ex_refuse(p, "ref to a def with no name") : ex_text(p, name);
+}
+
+static int ex_univ(ExPrinter *p, uint64_t level) {
+  char text[32];
+  snprintf(text, sizeof text, "Type %llu", (unsigned long long)level);
+  return ex_text(p, text);
+}
+
+static int ex_shape(ExPrinter *p, const ExNode *n) {
+  switch (n->tag) {
+    case EX_VAR: return ex_var(p, n->num);
+    case EX_DEF: return ex_def_ref(p, n->hash);
+    case EX_ITEM: return ex_text(p, n->name);
+    case EX_NAT: return ex_refuse(p, "Nat literal");
+    case EX_UNIV: return ex_univ(p, n->num);
+    case EX_LAM:
+    case EX_PLAM: return ex_lam(p, n);
+    case EX_PI: return ex_pi(p, n);
+    case EX_SIGMA: return ex_sigma(p, n);
+    case EX_APP: return ex_head(p, n->a, EX_LV_APP) && ex_text(p, " ") && ex_print(p, n->b, EX_LV_ATOM);
+    case EX_OP: return ex_op_print(p, n);
+    case EX_PAPP: return ex_head(p, n->a, EX_LV_PAPP) && ex_text(p, " @ ") && ex_print(p, n->b, EX_LV_APP);
+    case EX_PATHP: return ex_pathp(p, n);
+    case EX_IZERO: return ex_text(p, "i0");
+    case EX_IONE: return ex_text(p, "i1");
+    case EX_INEG: return ex_text(p, "~") && ex_print(p, n->a, EX_LV_ATOM);
+    case EX_IMEET: return ex_print(p, n->a, EX_LV_MEET) && ex_text(p, " /\\ ") && ex_print(p, n->b, EX_LV_PAPP);
+    case EX_IJOIN: return ex_print(p, n->a, EX_LV_JOIN) && ex_text(p, " \\/ ") && ex_print(p, n->b, EX_LV_MEET);
+    default: return ex_refuse(p, "unknown tag");
+  }
+}
+
+static int ex_print(ExPrinter *p, const ExNode *n, int need) {
+  int wrap = 0;
+  int ok = 0;
+  if (n == NULL) return ex_refuse(p, "absent child");
+  wrap = ex_level(n) < need;
+  ex_put(p->out, wrap ? "(" : "");
+  ok = ex_shape(p, n);
+  ex_put(p->out, wrap ? ")" : "");
+  return ok;
+}
+
+static uint32_t ex_count(const ExNode *n) {
+  uint32_t i;
+  uint32_t total = 0;
+  if (n == NULL) return 0;
+  total = 1u + ex_count(n->a) + ex_count(n->b);
+  for (i = 0; i < n->argc; i++) total += ex_count(n->args[i]);
+  return total;
+}
+
+static int ex_def_line(ExPrinter *p, const ExDef *d, const char *name) {
+  p->depth = 0;
+  p->root_term = d->term;
+  p->root_type = d->type;
+  p->binder_cap = ex_count(d->term) + ex_count(d->type) + 1u;
+  p->binders = arena_alloc(p->arena, sizeof *p->binders * (size_t)p->binder_cap);
+  if (p->binders == NULL) return ex_refuse(p, "no memory");
+  return ex_text(p, "def ") && ex_text(p, name) && ex_text(p, " : ") && ex_print(p, d->type, EX_LV_TERM)
+      && ex_text(p, " := ") && ex_print(p, d->term, EX_LV_TERM) && ex_text(p, "\n");
+}
+
+/* ---- db rows and the driver ---- */
+
+static int ex_fault(FILE *out, const unsigned char *hash, const char *name, const char *constraint) {
+  char hex[2u * EX_HASH_BYTES + 1u];
+  uint32_t i;
+  hex[0] = '\0';
+  for (i = 0; hash != NULL && i < EX_HASH_BYTES; i++) snprintf(hex + 2u * i, 3, "%02x", hash[i]);
+  fprintf(out, "{\"fault\":\"export\",\"hash\":\"%s\",\"name\":\"%s\",\"constraint\":\"%s\"}\n", hex, name, constraint);
+  return 1;
+}
+
+static int ex_count_names(sqlite3 *db, uint32_t *count) {
+  sqlite3_stmt *st = NULL;
+  int ok = sqlite3_prepare_v2(db, "SELECT count(*) FROM names WHERE namespace = ?1", -1, &st, NULL) == SQLITE_OK
+      && sqlite3_bind_text(st, 1, STORE_NAMESPACE, -1, SQLITE_STATIC) == SQLITE_OK
+      && sqlite3_step(st) == SQLITE_ROW;
+  *count = ok ? (uint32_t)sqlite3_column_int64(st, 0) : 0u;
+  sqlite3_finalize(st);
+  return ok;
+}
+
+static int ex_name_row(sqlite3_stmt *st, Arena *arena, ExName *out) {
+  const unsigned char *text = sqlite3_column_text(st, 0);
+  int text_len = sqlite3_column_bytes(st, 0);
+  const void *hash = sqlite3_column_blob(st, 1);
+  int hash_len = sqlite3_column_bytes(st, 1);
+  unsigned char *copy = arena_alloc(arena, EX_HASH_BYTES);
+  out->name = text == NULL ? NULL : arena_strndup(arena, (const char *)text, (size_t)text_len);
+  out->hash = copy;
+  if (copy == NULL || out->name == NULL || hash == NULL || hash_len != (int)EX_HASH_BYTES) return 0;
+  memcpy(copy, hash, EX_HASH_BYTES);
+  return 1;
+}
+
+static int ex_load_names(sqlite3 *db, Arena *arena, ExName *names, uint32_t count) {
+  sqlite3_stmt *st = NULL;
+  uint32_t i = 0;
+  int ok = sqlite3_prepare_v2(db, "SELECT name, hash FROM names WHERE namespace = ?1 ORDER BY name", -1, &st, NULL) == SQLITE_OK
+      && sqlite3_bind_text(st, 1, STORE_NAMESPACE, -1, SQLITE_STATIC) == SQLITE_OK;
+  int rc = ok ? sqlite3_step(st) : SQLITE_ERROR;
+  while (ok && rc == SQLITE_ROW && i < count) {
+    ok = ex_name_row(st, arena, &names[i]);
+    i++;
+    rc = sqlite3_step(st);
+  }
+  sqlite3_finalize(st);
+  return ok && rc == SQLITE_DONE && i == count;
+}
+
+/* The tree of the defs row HASH, of kind KIND. TYPE_HASH gets the type hash
+   of a 'term' row. */
+static const ExNode *ex_tree_row(sqlite3 *db, Arena *arena, const unsigned char *hash, const char *kind, unsigned char type_hash[EX_HASH_BYTES]) {
+  sqlite3_stmt *st = NULL;
+  const ExNode *tree = NULL;
+  int decoded = 0;
+  int ok = sqlite3_prepare_v2(db, "SELECT tree, type_hash FROM defs WHERE hash = ?1 AND kind = ?2", -1, &st, NULL) == SQLITE_OK
+      && sqlite3_bind_blob(st, 1, hash, (int)EX_HASH_BYTES, SQLITE_STATIC) == SQLITE_OK
+      && sqlite3_bind_text(st, 2, kind, -1, SQLITE_STATIC) == SQLITE_OK
+      && sqlite3_step(st) == SQLITE_ROW;
+  const void *th = ok ? sqlite3_column_blob(st, 1) : NULL;
+  int th_ok = th != NULL && sqlite3_column_bytes(st, 1) == (int)EX_HASH_BYTES;
+  tree = ok ? ex_decode(arena, sqlite3_column_blob(st, 0), sqlite3_column_bytes(st, 0), &decoded) : NULL;
+  ok = ok && decoded && (type_hash == NULL || th_ok);
+  if (ok && type_hash != NULL) memcpy(type_hash, th, EX_HASH_BYTES);
+  sqlite3_finalize(st);
+  return ok ? tree : NULL;
+}
+
+/* The distinct hashes of NAMES, in name order. */
+static uint32_t ex_collect(const ExName *names, uint32_t count, ExDef *defs) {
+  uint32_t i;
+  uint32_t j;
+  uint32_t n = 0;
+  int seen = 0;
+  for (i = 0; i < count; i++) {
+    seen = 0;
+    for (j = 0; j < n && !seen; j++) seen = memcmp(defs[j].hash, names[i].hash, EX_HASH_BYTES) == 0;
+    defs[n].hash = names[i].hash;
+    defs[n].term = NULL;
+    defs[n].type = NULL;
+    defs[n].emitted = 0;
+    n += seen ? 0u : 1u;
+  }
+  return n;
+}
+
+/* 1 when HASH is one of the KEEP_COUNT hashes at KEEP (KEEP NULL: all). */
+static int ex_kept(const unsigned char *keep, uint32_t keep_count, const unsigned char *hash) {
+  uint32_t i;
+  int hit = keep == NULL;
+  for (i = 0; i < keep_count && !hit; i++) hit = memcmp(keep + (size_t)i * EX_HASH_BYTES, hash, EX_HASH_BYTES) == 0;
+  return hit;
+}
+
+/* Drops the defs whose hash is not kept; gives the new count. */
+static uint32_t ex_filter(ExDef *defs, uint32_t count, const unsigned char *keep, uint32_t keep_count) {
+  uint32_t i;
+  uint32_t n = 0;
+  for (i = 0; i < count; i++) {
+    defs[n] = defs[i];
+    n += ex_kept(keep, keep_count, defs[i].hash) ? 1u : 0u;
+  }
+  return n;
+}
+
+static const char *ex_first_name(const ExName *names, uint32_t count, const unsigned char *hash) {
+  uint32_t i;
+  for (i = 0; i < count; i++) {
+    if (memcmp(names[i].hash, hash, EX_HASH_BYTES) == 0) return names[i].name;
+  }
+  return "";
+}
+
+static int ex_load_def(sqlite3 *db, Arena *arena, ExDef *d, const char *name, FILE *out) {
+  unsigned char type_hash[EX_HASH_BYTES];
+  d->term = ex_tree_row(db, arena, d->hash, "term", type_hash);
+  d->type = d->term == NULL ? NULL : ex_tree_row(db, arena, type_hash, "type", NULL);
+  return d->type == NULL ? ex_fault(out, d->hash, name, "bad defs row") : 0;
+}
+
+/* 1 when each def that N refers to is emitted or has no name (that one
+   refuses when it prints). */
+static int ex_ready(const ExNode *n, const ExDef *defs, uint32_t count) {
+  uint32_t i;
+  int ready = 1;
+  if (n == NULL) return 1;
+  for (i = 0; n->tag == EX_DEF && i < count && ready; i++)
+    ready = defs[i].emitted || memcmp(defs[i].hash, n->hash, EX_HASH_BYTES) != 0;
+  ready = ready && ex_ready(n->a, defs, count) && ex_ready(n->b, defs, count);
+  for (i = 0; i < n->argc && ready; i++) ready = ex_ready(n->args[i], defs, count);
+  return ready;
+}
+
+static uint32_t ex_next(const ExDef *defs, uint32_t count) {
+  uint32_t j;
+  for (j = 0; j < count; j++) {
+    if (!defs[j].emitted && ex_ready(defs[j].term, defs, count)) return j;
+  }
+  return count;
+}
+
+static int ex_emit_name(ExPrinter *p, const ExDef *d, const char *name, FILE *out) {
+  char constraint[192];
+  p->shape = NULL;
+  if (ex_def_line(p, d, name)) return 0;
+  snprintf(constraint, sizeof constraint, "no surface form: %s", p->shape == NULL ? "?" : p->shape);
+  return ex_fault(out, d->hash, name, constraint);
+}
+
+static int ex_emit_next(ExPrinter *p, ExDef *defs, uint32_t count, FILE *out) {
+  uint32_t j = ex_next(defs, count);
+  uint32_t i;
+  int rc = 0;
+  if (j == count) return ex_fault(out, NULL, "", "dependency cycle");
+  for (i = 0; i < p->name_count && rc == 0; i++)
+    rc = memcmp(p->names[i].hash, defs[j].hash, EX_HASH_BYTES) == 0 ? ex_emit_name(p, &defs[j], p->names[i].name, out) : 0;
+  defs[j].emitted = 1;
+  return rc;
+}
+
+static int ex_write(sqlite3 *db, const char *dir, const ExBuf *text, uint32_t names, uint32_t defs, FILE *out) {
+  char path[4096];
+  struct stat source, dest;
+  int len = snprintf(path, sizeof path, "%s/program.lang", dir);
+  if (len < 0 || len >= (int)sizeof path || stat(sqlite3_db_filename(db, "main"), &source) != 0) return 2;
+  int fd = open(path, O_WRONLY | O_CREAT, 0666);
+  if (fd < 0) return 2;
+  if (fstat(fd, &dest) != 0) {
+    close(fd);
+    return 2;
+  }
+  if (source.st_dev == dest.st_dev && source.st_ino == dest.st_ino) {
+    close(fd);
+    return ex_fault(out, NULL, "", "output is the database");
+  }
+  FILE *file = fdopen(fd, "wb");
+  if (file == NULL) {
+    close(fd);
+    return 2;
+  }
+  int ok = ftruncate(fd, 0) == 0
+      && fwrite(text->text == NULL ? "" : text->text, 1, text->len, file) == text->len;
+  ok = fclose(file) == 0 && ok;
+  if (ok) fprintf(out, "{\"names\":%u,\"defs\":%u}\n", (unsigned)names, (unsigned)defs);
+  return ok ? 0 : 2;
+}
+
+/* Prints the named defs of DB whose hash is kept (KEEP NULL: all) into TEXT.
+   COUNT gets the names, DEF_COUNT the printed defs. */
+static int ex_run(sqlite3 *db, const Machine *m, Arena *arena, const unsigned char *keep, uint32_t keep_count, ExBuf *text, uint32_t *count, uint32_t *def_count, FILE *out) {
+  uint32_t i;
+  ExName *names = NULL;
+  ExDef *defs = NULL;
+  ExPrinter p;
+  int rc = 0;
+  *count = 0;
+  *def_count = 0;
+  if (!ex_count_names(db, count)) return ex_fault(out, NULL, "", "names read");
+  names = arena_alloc(arena, sizeof *names * ((size_t)*count + 1u));
+  defs = arena_alloc(arena, sizeof *defs * ((size_t)*count + 1u));
+  if (names == NULL || defs == NULL) return 2;
+  if (!ex_load_names(db, arena, names, *count)) return ex_fault(out, NULL, "", "names read");
+  *def_count = ex_filter(defs, ex_collect(names, *count, defs), keep, keep_count);
+  for (i = 0; i < *def_count && rc == 0; i++) rc = ex_load_def(db, arena, &defs[i], ex_first_name(names, *count, defs[i].hash), out);
+  memset(&p, 0, sizeof p);
+  p.m = m;
+  p.arena = arena;
+  p.names = names;
+  p.name_count = *count;
+  p.out = text;
+  for (i = 0; i < *def_count && rc == 0; i++) rc = ex_emit_next(&p, defs, *def_count, out);
+  return rc == 0 && text->failed ? 2 : rc;
+}
+
+int export_program(sqlite3 *db, const Machine *m, Arena *arena, const char *dir, FILE *out) {
+  uint32_t count = 0;
+  uint32_t def_count = 0;
+  ExBuf text = {NULL, 0, 0, 0};
+  int rc;
+  /* Keep the name count, names and definitions in one read snapshot. */
+  if (sqlite3_exec(db, "BEGIN", NULL, NULL, NULL) != SQLITE_OK)
+    return ex_fault(out, NULL, "", "begin read");
+  rc = ex_run(db, m, arena, NULL, 0, &text, &count, &def_count, out);
+  if (sqlite3_exec(db, "ROLLBACK", NULL, NULL, NULL) != SQLITE_OK && rc == 0)
+    rc = ex_fault(out, NULL, "", "end read");
+  rc = rc == 0 ? ex_write(db, dir, &text, count, def_count, out) : rc;
+  free(text.text);
+  return rc;
+}
+
+int export_text(sqlite3 *db, const Machine *m, Arena *arena, const unsigned char *keep, uint32_t keep_count, char **text, size_t *len, FILE *out) {
+  uint32_t count = 0;
+  uint32_t def_count = 0;
+  ExBuf buf = {NULL, 0, 0, 0};
+  int rc = ex_run(db, m, arena, keep, keep_count, &buf, &count, &def_count, out);
+  *text = rc == 0 ? buf.text : NULL;
+  *len = rc == 0 ? buf.len : 0u;
+  if (rc != 0) free(buf.text);
+  return rc;
+}

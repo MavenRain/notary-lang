@@ -2,8 +2,12 @@
    Exit 0: ok. Exit 1: the program is refused. Exit 2: usage or IO. */
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "db/store.h"
+#include "db/export.h"
+#include "db/query.h"
 #include "front/check.h"
 #include "front/front.h"
 #include "front/lower.h"
@@ -17,6 +21,10 @@ typedef enum {
   CMD_IR,
   CMD_ABI,
   CMD_BUILD,
+  CMD_ADD, /* notary-lang S3 U3 */
+  CMD_EXPORT, /* notary-lang S3 U3 */
+  CMD_RENAME, /* notary-lang S3 U4 */
+  CMD_QUERY, /* notary-lang S3 U4 */
 } Command;
 
 typedef struct {
@@ -28,6 +36,7 @@ typedef struct {
   const char *out_path;
   int runtime;
   CheckMode mode; /* orbit-lang S3: --kit selects the kit mode */
+  const char *db_path; /* notary-lang S3 U3: --db PATH, default notary.db */
 } Options;
 
 static const struct {
@@ -39,6 +48,10 @@ static const struct {
   {"ir", CMD_IR},
   {"abi", CMD_ABI},
   {"build", CMD_BUILD},
+  {"add", CMD_ADD},
+  {"export", CMD_EXPORT},
+  {"rename", CMD_RENAME},
+  {"query", CMD_QUERY},
 };
 
 static int usage(FILE *err) {
@@ -47,7 +60,12 @@ static int usage(FILE *err) {
         "       langc [--kit] ir PROG\n"
         "       langc [--kit] abi PROG\n"
         "       langc [--kit] build PROG -o OUT [--runtime]\n"
-        "--kit: the kit mode, the trusted test scope of the kit gate\n", err);
+        "       langc [--kit] [--db PATH] add PROG\n"
+        "       langc [--db PATH] export DIR\n"
+        "       langc [--db PATH] rename OLD NEW\n"
+        "       langc [--db PATH] query FORM ARG\n"
+        "--kit: the kit mode, the trusted test scope of the kit gate\n"
+        "--db: the codebase database (default notary.db in the cwd)\n", err);
   return 2;
 }
 
@@ -83,6 +101,8 @@ static int parse_options(int argc, char **argv, Options *opt, Diag *diag) {
     case CMD_CHECK:
     case CMD_IR:
     case CMD_ABI:
+    case CMD_ADD:
+    case CMD_EXPORT:
       /* abi has one form: the name of each entry, one for each line. */
       return argc == 3 ? 1 : diag_fail(diag, "USAGE", NULL, "too many arguments");
     case CMD_EVAL:
@@ -93,6 +113,13 @@ static int parse_options(int argc, char **argv, Options *opt, Diag *diag) {
       return 1;
     case CMD_BUILD:
       return parse_build_options(argc, argv, opt, diag);
+    case CMD_RENAME:
+    case CMD_QUERY:
+      /* rename OLD NEW and query FORM ARG: OLD or FORM is prog_path, NEW or
+         ARG is entry. A FORM that query does not know is a usage fault. */
+      opt->entry = argc == 4 ? argv[3] : NULL;
+      if (argc != 4) return diag_fail(diag, "USAGE", NULL, "%s", opt->command == CMD_QUERY ? "query needs FORM and ARG" : "rename needs OLD and NEW");
+      return opt->command != CMD_QUERY || query_form_known(opt->prog_path) ? 1 : diag_fail(diag, "USAGE", NULL, "unknown query form '%s'", opt->prog_path);
   }
   return 0;
 }
@@ -126,9 +153,13 @@ static int run_target(const Options *opt, Machine *machine, Diag *diag) {
     case CMD_ABI:
       for (i = 0; i < prog.func_count && ok; i++) ok = target_abi_line(&prog.funcs[i], stdout, stderr);
       return ok ? 0 : 1;
+    case CMD_RENAME:
+    case CMD_QUERY:
     case CMD_CHECK:
     case CMD_EVAL:
     case CMD_BUILD:
+    case CMD_ADD:
+    case CMD_EXPORT:
       break;
   }
   out = fopen(opt->out_path, "wb");
@@ -137,12 +168,146 @@ static int run_target(const Options *opt, Machine *machine, Diag *diag) {
   return fclose(out) == 0 && ok ? 0 : 1;
 }
 
+/* notary-lang S3 U3 (Q-S3-6 (a)): the re-check context of add. */
+typedef struct {
+  Arena *arena;
+  const char *path;
+  const char *text;
+  size_t len;
+  CheckMode mode;
+  Machine m2;
+  Diag *diag;
+} AddCtx;
+
+/* The re-check hook of store_add: the file text, a newline, then the export
+   print of KEEP, checked again into CTX->m2. A failure prints one fault line
+   and keeps the diag for stderr. */
+static Machine *add_recheck(void *ctx, sqlite3 *db, const Machine *m, const unsigned char *keep, uint32_t keep_count, FILE *out) {
+  AddCtx *c = ctx;
+  char *printed = NULL;
+  size_t printed_len = 0;
+  char constraint[96];
+  DeclList decls;
+  int rc = export_text(db, m, c->arena, keep, keep_count, &printed, &printed_len, out);
+  if (rc == 1) return NULL;
+  char *joined = rc == 0 ? arena_alloc(c->arena, c->len + printed_len + 2u) : NULL;
+  if (joined == NULL) {
+    free(printed);
+    store_fault_line(out, "add", NULL, "", "re-check: no memory");
+    return NULL;
+  }
+  size_t joined_len = c->len + 1u + printed_len;
+  memcpy(joined, c->text, c->len);
+  joined[c->len] = '\n';
+  if (printed_len != 0) memcpy(joined + c->len + 1u, printed, printed_len);
+  joined[joined_len] = '\0';
+  free(printed);
+  if (front_load(c->arena, c->path, joined, joined_len, &decls, c->diag) && check_program(c->arena, &decls, &c->m2, c->diag, c->mode)) return &c->m2;
+  snprintf(constraint, sizeof constraint, "re-check: %s", c->diag->code == NULL ? "?" : c->diag->code);
+  store_fault_line(out, "add", NULL, c->diag->def, constraint);
+  return NULL;
+}
+
+/* notary-lang S3 U3: stores the checked program in the database at
+   OPT->db_path. db_open closes the handle itself on a failure. */
+static int add_command(const Options *opt, Arena *arena, const char *text, size_t len, Machine *machine, Diag *diag) {
+  sqlite3 *db = NULL;
+  AddCtx ctx;
+  DbStatus status = db_open(&db, opt->db_path, DB_OPEN_WRITE);
+  if (status != DB_OK) return diag_fail(diag, "DB", NULL, "%s: %s", opt->db_path, db_status_text(status)) + 2;
+  memset(&ctx, 0, sizeof ctx);
+  ctx.arena = arena;
+  ctx.path = opt->prog_path;
+  ctx.text = text;
+  ctx.len = len;
+  ctx.mode = opt->mode;
+  ctx.diag = diag;
+  int rc = store_add(db, machine, add_recheck, &ctx, stdout);
+  db_close(db);
+  return rc;
+}
+
+/* notary-lang S3 U3: prints the program definitions of the database at PATH
+   to DIR/program.lang (DIR must exist). MACHINE holds the domain only. */
+static int export_command(const char *path, const char *dir, const Machine *machine, Arena *arena, Diag *diag) {
+  sqlite3 *db = NULL;
+  DbStatus status = db_open(&db, path, DB_OPEN_WRITE);
+  if (status != DB_OK) return diag_fail(diag, "DB", NULL, "%s: %s", path, db_status_text(status)) + 2;
+  int rc = export_program(db, machine, arena, dir, stdout);
+  db_close(db);
+  if (rc == 2) diag_fail(diag, "IO", NULL, "cannot write %s/program.lang (no memory or no such dir)", dir);
+  return rc;
+}
+
+/* notary-lang S3 U4 (Q-S3-12 (a)): the check context of rename. */
+typedef struct {
+  Arena *arena;
+  const char *path;
+  const Machine *m;
+  CheckMode mode;
+  Machine m2;
+  Diag *diag;
+} RenameCtx;
+
+/* The check hook of store_rename: the export print of all program names
+   (after the UPDATE), checked into CTX->m2. Gives 1 (accepted), 0 (refused:
+   the diag stays for stderr) or -1 (one fault line printed on OUT). */
+static int rename_check(void *ctx, sqlite3 *db, FILE *out) {
+  RenameCtx *c = ctx;
+  char *printed = NULL;
+  size_t printed_len = 0;
+  DeclList decls;
+  int rc = export_text(db, c->m, c->arena, NULL, 0, &printed, &printed_len, out);
+  char *text = rc == 0 ? arena_alloc(c->arena, printed_len + 1u) : NULL;
+  if (text != NULL && printed_len != 0) memcpy(text, printed, printed_len);
+  if (text != NULL) text[printed_len] = '\0';
+  free(printed);
+  if (rc == 1) return -1;
+  if (text == NULL) {
+    store_fault_line(out, "rename", NULL, "", "re-check: no memory");
+    return -1;
+  }
+  return front_load(c->arena, c->path, text, printed_len, &decls, c->diag) && check_program(c->arena, &decls, &c->m2, c->diag, c->mode) ? 1 : 0;
+}
+
+/* notary-lang S3 U4: renames the program name OPT->prog_path to OPT->entry
+   in the database at OPT->db_path. MACHINE holds the domain only. */
+static int rename_command(const Options *opt, Arena *arena, const Machine *machine, Diag *diag) {
+  sqlite3 *db = NULL;
+  RenameCtx ctx;
+  DbStatus status = db_open(&db, opt->db_path, DB_OPEN_WRITE);
+  if (status != DB_OK) return diag_fail(diag, "DB", NULL, "%s: %s", opt->db_path, db_status_text(status)) + 2;
+  memset(&ctx, 0, sizeof ctx);
+  ctx.arena = arena;
+  ctx.path = opt->db_path;
+  ctx.m = machine;
+  ctx.mode = opt->mode;
+  ctx.diag = diag;
+  int rc = store_rename(db, opt->prog_path, opt->entry, rename_check, &ctx, stdout);
+  db_close(db);
+  return rc;
+}
+
+/* notary-lang S3 U4: query OPT->prog_path (the FORM) OPT->entry (the ARG) on
+   the database at OPT->db_path, opened read-only: a missing file is a diag
+   and exit 2, and no file is made. */
+static int query_command(const Options *opt, Diag *diag) {
+  sqlite3 *db = NULL;
+  DbStatus status = db_open(&db, opt->db_path, DB_OPEN_READ);
+  if (status != DB_OK) return diag_fail(diag, "DB", NULL, "%s: %s", opt->db_path, db_status_text(status)) + 2;
+  int rc = query_run(db, opt->prog_path, opt->entry, stdout);
+  db_close(db);
+  return rc;
+}
+
 static int run(const Options *opt, Arena *arena, Diag *diag) {
   char *text = NULL;
   size_t len = 0;
-  if (!read_source(arena, opt->prog_path, &text, &len, diag)) return 2;
+  /* export, rename and query read no file: the Machine holds the domain only. */
+  int no_source = opt->command == CMD_EXPORT || opt->command == CMD_RENAME || opt->command == CMD_QUERY;
+  if (!no_source && !read_source(arena, opt->prog_path, &text, &len, diag)) return 2;
   DeclList decls;
-  if (!front_load(arena, opt->prog_path, text, len, &decls, diag)) return 1;
+  if (!front_load(arena, opt->prog_path, no_source ? "" : text, len, &decls, diag)) return 1;
   Machine machine;
   if (!check_program(arena, &decls, &machine, diag, opt->mode)) return 1;
   switch (opt->command) {
@@ -151,6 +316,14 @@ static int run(const Options *opt, Arena *arena, Diag *diag) {
       return 0;
     case CMD_EVAL:
       return eval_command(&machine, opt->entry, opt->args, opt->arg_count, stdout, stderr);
+    case CMD_ADD:
+      return add_command(opt, arena, text, len, &machine, diag);
+    case CMD_EXPORT:
+      return export_command(opt->db_path, opt->prog_path, &machine, arena, diag);
+    case CMD_RENAME:
+      return rename_command(opt, arena, &machine, diag);
+    case CMD_QUERY:
+      return query_command(opt, diag);
     case CMD_IR:
     case CMD_ABI:
     case CMD_BUILD:
@@ -164,15 +337,17 @@ int main(int argc, char **argv) {
   diag_init(&diag);
   Options opt;
   int kit = argc > 1 && strcmp(argv[1], "--kit") == 0;
-  if (!parse_options(argc - kit, argv + kit, &opt, &diag)) {
+  int dbarg = argc > kit + 2 && strcmp(argv[kit + 1], "--db") == 0 ? 2 : 0;
+  if (!parse_options(argc - kit - dbarg, argv + kit + dbarg, &opt, &diag)) {
     diag_print(&diag, stderr);
     return usage(stderr);
   }
   opt.mode = kit ? CHECK_KIT : CHECK_GUEST;
+  opt.db_path = dbarg != 0 ? argv[kit + 2] : "notary.db";
   Arena arena;
   arena_init(&arena, ARENA_LIMIT_BYTES);
   int status = run(&opt, &arena, &diag);
   arena_release(&arena);
-  if (status != 0) diag_print(&diag, stderr);
+  if (status != 0 && diag.set) diag_print(&diag, stderr);
   return status;
 }

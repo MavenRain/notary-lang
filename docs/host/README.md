@@ -12,6 +12,9 @@ These files make the language and its Wasm target:
 
 - the front end: `src/front/`, `src/ir.h`, `src/target.h` and
   `src/main.c`
+- the codebase database: `src/db/` (schema, Poseidon2, tree bytes,
+  `add`, `export`, `rename`, `query`), its tests `test/db/` and its test
+  tool `test/dbtool.c`
 - the target files: `src/wasm.c` and its opcode list `src/wasmop.h`
 - the domain and its embed tool: `domain/` and `gen/`
 - the examples: `examples/`
@@ -78,7 +81,15 @@ build/langc eval PROG NAME [ARGS...]
 build/langc ir PROG
 build/langc abi PROG
 build/langc build PROG -o OUT [--runtime]
+build/langc [--db PATH] add PROG
+build/langc [--db PATH] export DIR
+build/langc [--db PATH] rename OLD NEW
+build/langc [--db PATH] query FORM ARG
 ```
+
+`add`, `export`, `rename` and `query` use the codebase database (`--db
+PATH`, default `notary.db` in the current directory). The README section
+"Codebase verbs" gives each verb and the 5 query forms.
 
 - `check` prints `ok`, or refuses the program.
 - `eval` prints the normal form of `NAME`. Each argument is a decimal
@@ -203,6 +214,8 @@ how to replace the sample domain.
 | `spine evals: 10 checked` | `langc --kit eval` gives each eval of `test/ir/spine.lang` at 4 |
 | `wasm: 34 modules valid` | all examples, `test/ir/natops.lang`, `test/ir/block.lang` and `test/ir/proof-trap.lang` pass validation and `build/notraptool` |
 | `differential: 2001 cases, 0 mismatches` | node and `langc eval` agree on every grid case; a `trap` fails |
+| `sqlite: PROBE OK sqlite 3.54.1 tables 5 defs 1 foreign_keys 0` | `build/probe/sqlite-probe` makes the schema in a fresh file, writes and reads one `defs` row; the S1 baseline (`foreign_keys 0`) |
+| `db rows: 15 checked` | the codebase database rows (1) to (14) with (8b): the Poseidon2 KAT, the hash pin, alpha-equal and changed hashes, foreign keys, export then add, refused add, repoint and re-check, rename, query, busy fault, `ROLLBACK` and export order (`build/dbtool`, `test/db/`) |
 | `gate: 0 failures` | the sum of all failures of `test/gate.sh` |
 | `review regressions: passed` | `test/review.sh` passes |
 | `domain regressions: passed` | `build/fronttool` (the domain declaration rows) passes |

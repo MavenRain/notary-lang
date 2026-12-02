@@ -10,7 +10,8 @@ Most are not built yet.
 - Use the language when a program must not fail at run time and must give
   a circuit, an FHE op graph, an MPC circuit or a zkVM ELF from one source.
 - Do not read text files to learn the codebase. Query the database:
-  `langc query callers|dependents|type|find-by-signature`.
+  `langc query name|hash|refs|dependents|history` (callers, type and
+  find-by-signature come in S10).
 - Add code with `langc add FILE`. The command checks the file and commits
   it in one transaction, or it names the definition at fault.
 - Read `langc check --json` for fix hints and progress counts.

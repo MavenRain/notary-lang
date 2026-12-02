@@ -55,9 +55,13 @@ data type, an unproved fact or general recursion. Recursion comes only
 from `fold` and `unfold` (F6, F7). The compiler writes the target; a
 program cannot.
 
-From S3 the unit is the codebase database, not the file (`docs/PLAN.md`
-section 3). `langc add FILE` parses, checks and inserts the definitions of
-one file in one transaction. `langc export DIR` writes the text views.
+The unit is the codebase database, not the file (`docs/PLAN.md` section 3;
+slice S3). The database is `notary.db` in the current directory, or the
+file that `--db PATH` gives. `langc add FILE` parses, checks and inserts
+the definitions of one file in one transaction. `langc export DIR` writes
+the text views. `langc rename OLD NEW` changes one name and keeps the
+hash. `langc query FORM ARG` reads the database (`README.md` section
+"Codebase verbs").
 
 The domain file `domain/domain.lang` gives the fixed first definitions.
 Today it holds the kit sample (`Color`, `Item`, `Stack`, `Tree`, `Lot`).
@@ -189,6 +193,16 @@ arithmetic traps on u64 overflow, evaluator step and depth limits, and
 family declarations restricted to the domain file. S2 adds `Path` and
 requires overflow evidence for addition and multiplication.
 
+S3 adds the codebase database (`src/db/`). The `Makefile` links the
+SQLite 3.54.1 object of the probe into `build/langc` and `build/dbtool`.
+Each open sets a busy timeout of 1000 ms, runs `PRAGMA foreign_keys = ON`
+and reads it back; a value that is not 1 is a fault (O22). The schema is
+the probe schema with `PRAGMA user_version = 1`. The key of a definition
+is the Poseidon2 hash (BN254 scalar field, width 3; O16) of its canonical
+tree bytes and the 32-byte hash of its type. `test/gate.sh` prints
+`db rows: 15 checked`. The S1 probe baseline above (`foreign_keys 0`) does
+not change: the probe opens a connection without the pragma.
+
 Each module in the differential gate (`test/gate.sh`) passes
 `wasm-validate`, `wasm-objdump -x` and the opcode scan in
 `build/notraptool`. The Wasm and evaluator results must agree on each
@@ -238,7 +252,13 @@ answers verbatim.
 - O15. The host form of each base type (a core type in C or a domain
   family) and the run-time form of the record tree. Not ruled (slice S4;
   FHE and MPC types slice S7; governance types slice S9).
-- O16. The Poseidon2 instance (Q-S3-1). Not ruled (slice S3).
+- O16. The Poseidon2 instance (Q-S3-1). RULED 2026-12-01 (USER): the
+  paper instance (Q-S3-1 (a)). The BN254 scalar field, width 3, R_F 8,
+  R_P 56, S-box x^5, external matrix circ(2, 1, 1), internal matrix
+  diag(1, 1, 2) plus the all-ones matrix, round constants from the Grain
+  LFSR. The sponge has rate 2. The input is a version element 1, a length
+  element (the byte count), then the bytes as 31-byte big-endian chunks.
+  The KAT is `permute(0, 1, 2)` of the HorizenLabs reference. Slice S3.
 - O17. The SPDZ offline phase (Q-S7-1). Not ruled (slice S7).
 - O18. The MPC circuit form (Q-S7-2). Not ruled (slice S7).
 - O19. The scorer bound and the rest of the `GovProof` statement
@@ -254,7 +274,9 @@ answers verbatim.
 - O22. Foreign keys. Probe-forced (`probe/sqlite-probe.c` prints
   `foreign_keys 0`): SQLite does not enforce the `REFERENCES` clauses of
   the schema draft until the connection sets `PRAGMA foreign_keys = ON`.
-  Not ruled (slice S3).
+  RULED 2026-12-01 (USER): `langc` runs `PRAGMA foreign_keys = ON` on
+  each open and reads it back; a value that is not 1 is a fault
+  (Q-S3-2 (a)). The S1 probe baseline stays `foreign_keys 0`. Slice S3.
 
 ## 10. Milestones
 
@@ -268,4 +290,12 @@ Status 2026-12-01: S2 is complete. The USER ruled O20 and O21. The
 Cubical TT kernel port and the R1 checker give `REFUSE_TRAP`, the typed
 `Refused` result and a Wasm module with no trap opcode. The gate checks
 each module with `build/notraptool`, and a `trap` result fails the
-differential row. S3 is next.
+differential row.
+
+Status 2026-12-02: S3 is complete. The USER ruled O16, O22 and Q-S3-1 to
+Q-S3-14. The codebase database has the schema, the Poseidon2 hash of the
+canonical tree bytes, the verbs `add`, `export`, `rename` and `query`,
+the re-check of the stored dependents on a same-type repoint and a busy
+timeout of 1000 ms. `test/gate.sh` has 15 db rows, and the 8 mutants of
+`notary-lang-work/s3/u5-mutants.md` each turn a row red (8 of 8 killed).
+S4 is next.

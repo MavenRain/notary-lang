@@ -52,8 +52,8 @@ below. An answer sets the status of a former in `formers/tcc-wasm.md`.
 - `build/langc ir FILE` prints the lowered functions (L80-84). `build/langc
   abi FILE` prints one entry name on each line (L86-90).
 - No arguments: `USAGE`, exit 2; the usage lists only `check`, `eval`,
-  `ir`, `abi` and `build` (L14-22). It has no `fmt`, `add`, `export`,
-  `query`, `mcp` or `serve` verb.
+  `ir`, `abi` and `build` (L14-22). S3 adds `add`, `export`, `rename` and
+  `query`. It has no `fmt`, `mcp` or `serve` verb.
 - Not in this host (each `USAGE`, exit 2): `check --json` (L137), `--kit`
   (L146), `explain` (L155), `sim` (L164). There is no `run` verb.
 
@@ -149,7 +149,13 @@ Status 2026-12-01 (S2, Q-S2-14): items 2 to 4 are closed. An open
 no-overflow obligation of `natAdd` or `natMul` refuses with `REFUSE_TRAP`
 (Q-S2-2), an erased proof has no trap flag, the step and depth limits are
 host tool limits (Q-S2-3, `SPEC.md` O20), and `Path` replaces `Eq`
-(Q-S2-4, `SPEC.md` O21). The text below stays the S1 record.
+(Q-S2-4, `SPEC.md` O21).
+
+Status 2026-12-02 (S3): O16 and O22 are ruled (Q-S3-1, Q-S3-2). S3 adds
+the codebase database (`src/db/`) and the verbs `add`, `export`, `rename`
+and `query`. Item 8 (`foreign_keys 0`) stays the S1 probe baseline:
+`langc` sets `PRAGMA foreign_keys = ON` on each open. The text below stays
+the S1 record.
 
 1. A program is one file, and the driver takes one path (section 2). From
    S3 the unit is the codebase database (`docs/PLAN.md` section 3); `langc
@@ -168,8 +174,8 @@ host tool limits (Q-S2-3, `SPEC.md` O20), and `Path` replaces `Eq`
 6. `Nat` is u64 (section 4). An element of the BN254 scalar field does not
    fit in one word, so `F` needs a form with more than one word (`SPEC.md`
    section 5).
-7. The usage has no `fmt`, `add`, `export`, `query`, `mcp` or `serve` verb
-   (section 1). The verbs come in S3, S10 and S11.
+7. The usage has no `fmt`, `mcp` or `serve` verb (section 1). S3 added `add`,
+   `export`, `rename` and `query`. The other verbs come in S10 and S11.
 8. No output is JSON or a database (section 5). `check --json` comes in
    S10. `probe/sqlite-probe.c` (`make probe-sqlite`) tests the build of the
    engine with TinyCC. SQLite 3.54.1 compiles in one tcc job (0.193 s,
