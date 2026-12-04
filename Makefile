@@ -5,16 +5,17 @@ TCC ?= tcc
 CC ?= cc
 CFLAGS = -std=c99 -Wall -Werror -Isrc
 CLANG_FLAGS = -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only -Isrc
+BASE = src/db/fr.c src/db/poseidon2.c src/db/tree.c src/base/field.c src/base/sha256.c src/base/merkle.c
 FRONT = src/front/base.c src/front/lexer.c src/front/parser.c src/front/front.c src/front/eval.c src/front/check.c src/front/lower.c
 TARGET = src/wasm.c
-SRC = src/main.c $(FRONT) $(TARGET)
-FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
-PATH_TOOL = test/pathtool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT))
+SRC = src/main.c $(FRONT) $(BASE) $(TARGET)
+FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT)) $(BASE)
+PATH_TOOL = test/pathtool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT)) $(BASE)
 NOTRAP_TOOL = test/notraptool.c
 # The codebase database of slice S3.
-DB = src/db/fr.c src/db/poseidon2.c src/db/tree.c src/db/db.c src/db/store.c src/db/export.c src/db/query.c
-DB_TOOL = test/dbtool.c $(DB) $(filter-out src/front/lower.c,$(FRONT))
-HEADERS = $(wildcard src/*.h src/front/*.h src/db/*.h)
+DB = src/db/db.c src/db/store.c src/db/export.c src/db/query.c
+DB_TOOL = test/dbtool.c $(DB) $(BASE) $(filter-out src/front/lower.c,$(FRONT))
+HEADERS = $(wildcard src/*.h src/front/*.h src/base/*.h src/db/*.h)
 # The SQLite amalgamation probe of slice S1. PIN gives the SQLite version.
 SQLITE_FLAGS = -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DQS=0 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DISABLE_INTRINSIC
 

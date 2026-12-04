@@ -1,0 +1,3 @@
+-- REFUSE_TRAP (S4 U3): logAppend on an open log cannot discharge AddFits with fits.
+def bad : Log Sha256 -> Log Sha256 :=
+  fun (l : Log Sha256) => logAppend Sha256 0 l bytesEmpty fits

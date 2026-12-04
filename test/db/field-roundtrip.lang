@@ -1,0 +1,6 @@
+-- S4 U2d gate row (17): export round-trip with BN254, Goldilocks, NonZero (F p), and 254-bit hex literals.
+def zbn : NonZero (F BN254) := 0x2a1b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809
+def alpha : F BN254 := fAdd BN254 (nonZeroValue zbn) (fInv BN254 zbn)
+def beta : Option (F BN254) := fFromBytes BN254 (fToBytes BN254 alpha)
+def gamma : F Goldilocks := fMul Goldilocks (fFromU64 Goldilocks 4294967296) (fNeg Goldilocks (fOne Goldilocks))
+def delta : Option (F Goldilocks) := fFromBytes Goldilocks (fToBytes Goldilocks gamma)

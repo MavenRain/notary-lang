@@ -1,0 +1,2 @@
+-- REFUSE_TRAP (S4 U2b): U32 sum overflows 2^32 - 1.
+def x : U32 := u32Add 4294967295 1 fits

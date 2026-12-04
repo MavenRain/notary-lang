@@ -1,0 +1,2 @@
+-- REFUSE_TRAP (S4 U2c): sliceFits evidence out of bounds (3 + 2 > 4).
+def b : Bytes 2 := bytesSlice 4 3 2 fits 0xdeadbeef

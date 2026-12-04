@@ -1,0 +1,2 @@
+-- BYTES_RANGE: bytesZero rejects open U64 length that could exceed BYTES_MAX.
+def mkZero : (n : U64) -> Bytes n := fun (n : U64) => bytesZero n

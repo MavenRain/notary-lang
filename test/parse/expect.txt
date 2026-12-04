@@ -15,3 +15,7 @@ irrelevant-brace.lang LEX_CHAR
 irrelevant-at.lang PARSE_EXPECT
 irrelevant-attr.lang LEX_CHAR
 affine-arrow.lang LEX_CHAR
+hex-empty.lang LEX_CHAR
+hex-upper.lang LEX_CHAR
+hex-bad-digit.lang LEX_CHAR
+hex-cap-x.lang LEX_CHAR

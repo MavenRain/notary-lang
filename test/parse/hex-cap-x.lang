@@ -1,0 +1,2 @@
+-- LEX_CHAR (S4 U2b): uppercase 0X prefix is refused.
+def x : U32 := 0X10

@@ -1,0 +1,44 @@
+-- S4 U2d guest prime fields: FieldId (BN254, Goldilocks), F p, NonZero (F p).
+
+-- BN254 scalar field Fr.
+def bnRMinus1 : F BN254 := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000000
+def bigElemNz : NonZero (F BN254) := 0x123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0
+def bigElem : F BN254 := nonZeroValue bigElemNz
+def bnWrap : F BN254 := fAdd BN254 bnRMinus1 (fOne BN254)
+def bnSubWrap : F BN254 := fSub BN254 (fZero BN254) (fOne BN254)
+def bnInvCheck : F BN254 := fMul BN254 7 (fInv BN254 7)
+def bnBigInvCheck : F BN254 := fMul BN254 bigElem (fInv BN254 bigElemNz)
+def bnBytesRt : Option (F BN254) := fFromBytes BN254 (fToBytes BN254 bigElem)
+def bnBytesOob : Option (F BN254) := fFromBytes BN254 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001
+
+-- BN254 Path refl laws.
+def bnEqT : Path Bool (fEq BN254 bnRMinus1 (fNeg BN254 (fOne BN254))) true := refl
+def bnEqF : Path Bool (fEq BN254 (fZero BN254) (fOne BN254)) false := refl
+def bnAddNegLaw : Path (F BN254) (fAdd BN254 bigElem (fNeg BN254 bigElem)) (fZero BN254) := refl
+def bnSubSelfLaw : Path (F BN254) (fSub BN254 bigElem bigElem) (fZero BN254) := refl
+def bnMulOneLaw : Path (F BN254) (fMul BN254 bigElem (fOne BN254)) bigElem := refl
+def bnInvLaw : Path (F BN254) (fMul BN254 bigElem (fInv BN254 bigElemNz)) (fOne BN254) := refl
+def bnFromU64Law : Path (F BN254) (fFromU64 BN254 42) 42 := refl
+def bnNzZero : Path (Option (NonZero (F BN254))) (nonZero (fZero BN254)) none := refl
+def bnNzVal : Path (F BN254) (option (fZero BN254) (fun (d : NonZero (F BN254)) => nonZeroValue d) (nonZero bigElem)) bigElem := refl
+
+-- Goldilocks field F_p, p = 2^64 - 2^32 + 1.
+def glPMinus1 : F Goldilocks := 0xffffffff00000000
+def glWrap : F Goldilocks := fAdd Goldilocks glPMinus1 (fOne Goldilocks)
+def glMulSqNeg1 : F Goldilocks := fMul Goldilocks glPMinus1 glPMinus1
+def glPow2_64 : F Goldilocks := fMul Goldilocks 4294967296 4294967296
+def glInvCheck : F Goldilocks := fMul Goldilocks 0x123456789abcdef0 (fInv Goldilocks 0x123456789abcdef0)
+def glFromU64Wrap : F Goldilocks := fFromU64 Goldilocks 18446744069414584321
+def glBytesRt : Option (F Goldilocks) := fFromBytes Goldilocks (fToBytes Goldilocks (fNeg Goldilocks (fOne Goldilocks)))
+def glBytesOob : Option (F Goldilocks) := fFromBytes Goldilocks 0xffffffff00000001
+
+-- Goldilocks Path refl laws.
+def glEqT : Path Bool (fEq Goldilocks glPMinus1 (fNeg Goldilocks (fOne Goldilocks))) true := refl
+def glEqF : Path Bool (fEq Goldilocks (fZero Goldilocks) (fOne Goldilocks)) false := refl
+def glAddNegLaw : Path (F Goldilocks) (fAdd Goldilocks 0x123456789abcdef0 (fNeg Goldilocks 0x123456789abcdef0)) (fZero Goldilocks) := refl
+def glSubWrapLaw : Path (F Goldilocks) (fSub Goldilocks (fZero Goldilocks) (fOne Goldilocks)) glPMinus1 := refl
+def glMulOneLaw : Path (F Goldilocks) (fMul Goldilocks 0x123456789abcdef0 (fOne Goldilocks)) 0x123456789abcdef0 := refl
+def glInvLaw : Path (F Goldilocks) (fMul Goldilocks 0x123456789abcdef0 (fInv Goldilocks 0x123456789abcdef0)) (fOne Goldilocks) := refl
+def glFromU64Max : Path (F Goldilocks) (fFromU64 Goldilocks 0xffffffffffffffff) 0xfffffffe := refl
+def glNzZero : Path (Option (NonZero (F Goldilocks))) (nonZero (fZero Goldilocks)) none := refl
+def glNzVal : Path (F Goldilocks) (option (fZero Goldilocks) (fun (d : NonZero (F Goldilocks)) => nonZeroValue d) (nonZero glPMinus1)) glPMinus1 := refl

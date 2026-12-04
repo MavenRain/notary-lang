@@ -206,19 +206,19 @@ presentable" admits only finitary signatures (finitely many generators,
 each of finite arity). rampart-lang S2 ported a Cubical TT kernel to this
 kit. notary-lang ports the same kernel (ruled, Q-S1-4).
 
-## 5. The base signature (draft)
+## 5. The base signature
 
 The groups follow R6 and the S1 rulings (section 1). A row is in only if
-the protocol of R6 needs it. The slice of each group fixes its exact
-operation list (S4: words, field, record, ZK; S7: FHE, MPC; S9:
-governance).
+the protocol of R6 needs it. S4 implements the first four groups (words,
+field, record and ZK) with check and eval. The remaining groups stay draft
+until their slices (S7: FHE, MPC; S9: governance).
 
 | Group | Types | Operations |
 |---|---|---|
-| Words | `Bool`, `Fin n`, `U32`, `U64`, `Bytes n` | the canonical arithmetic of Q-S1-5, compare, concat, slice by `Fin` |
-| Field | `F` (the proof field, Q-S1-7), `F*` (nonzero) | add, sub, mul, inverse on `F*`, equality |
-| Record | `Digest`, `Log`, `Root`, `Inclusion`, `Consistency` | `append`, `root`, verify inclusion, verify consistency (RFC 9162 shape over a Merkle mountain range) |
-| ZK | `Stmt`, `Witness`, `Proof` | `prove` (its input type carries the relation proof), `verify` |
+| Words (S4) | `Bool`, `Fin n`, `U32`, `U64`, `Bytes n`, `AddFits`, `MulFits`, `SliceFits`, `NonZero` | `boolIf`, `boolNot`, `boolAnd`, `boolOr`, `boolXor`, `boolEq`; `u32Add`, `u32Mul`, `u32Sub`, `u32Div`, `u32Mod`, `u32Eq`, `u32Le`, `u32Lt`, `u32ToU64`, `u64ToU32` and the `u64` forms (polymorphic `AddFits`, `MulFits`, `NonZero`; saturating sub); `finAdd`, `finNeg`, `finOf`, `finToU64`, `finEq`, `finLt`; `bytesEmpty`, `bytesZero`, `bytesEq`, `bytesConcat`, `bytesAt` by `Fin n`, `bytesSlice` by `SliceFits`; decimal and `0x...` hex literals |
+| Field (S4) | `FieldId` (`BN254`, `Goldilocks`), `F p`, `NonZero (F p)` | `fZero`, `fOne`, `fAdd`, `fSub`, `fMul`, `fNeg`, `fInv` on `NonZero (F p)`, `fEq`, `fFromU64`, `fFromBytes`, `fToBytes` |
+| Record (S4) | `HashId` (`Sha256`, `Poseidon2`), `Digest h`, `Log h`, `Root h`, `Inclusion h`, `Consistency h` | `digestOf`, `digestBytes`, `digestEq`, `rootOf`, `rootBytes`, `rootEq`, `hashLeaf`, `hashNode`, `logEmpty`, `logSize`, `logAppend`, `logRoot`, `mkInclusion`, `mkConsistency`, `verifyInclusion`, `verifyConsistency` (RFC 9162 over an opaque O(log n) MMR) |
+| ZK (S4; circuits S6) | `Stmt`, `Witness`, `Proof` | `mkStmt`, `stmtPub`, `mkWitness`, `witnessVal`, `proofBytes`, `proofFromBytes`, `proofEq`, `zkProve` (takes `r : Rel (stmtPub P s) (witnessVal W w)`), `zkVerify` (Poseidon2 statement-bound digest hiding the witness) |
 | FHE (TFHE, Q-S1-8) | `Pk`, `Sk`, `Bk` (bootstrap key), `Ct` (one bit) | encrypt, decrypt, `not`, `and`, `or`, `xor`, `mux`; a bootstrap follows each binary gate |
 | MPC (SPDZ, Q-S1-9) | `Share n`, `MacKey`, `Triple`, `Abort` | share, add, mul with a Beaver triple, open with a MAC check (`Abort` on a bad MAC) |
 | Governance | `Model`, `Prompt`, `Genome`, `Fitness`, `Seed`, `GovProof` | `infer` (deterministic, greedy, fixed token bound), select, crossover, mutate, `amend`, prove and verify a `GovProof` |
@@ -228,6 +228,42 @@ and each amendment. FHE keeps the submission queue encrypted until the
 order is fixed, so an operator cannot censor by content. MPC holds the FHE
 decryption key and the tree-head signing key as SPDZ shares (Q-S1-9: each
 of the n parties must join).
+
+S4 rulings (2026-12-02, USER; `notary-lang-work/USER-ASK.md`):
+
+- Q-S4-1 (`SPEC.md` O15 and section 4). Words, Field, Record and ZK are
+  core types in C (`VIS_GUEST`). `Log h` is an opaque O(log n) Merkle
+  mountain range of at most 64 peak digests: no binary tree exists at run
+  time, and `fold` on `Log` refuses with `TYPE_MISMATCH`.
+- Q-S4-2 (`SPEC.md` section 2). `domain/domain.lang` keeps the Cubical TT
+  prelude and the IR test families. The S4 base signature is core in C,
+  not a domain family.
+- Q-S4-3. Record supports both `Sha256` (exact RFC 9162 section 2.1 in
+  `src/base/sha256.c`, verified against `transparency-dev/merkle` golden
+  vectors) and `Poseidon2` (BN254 Fr, reusing `src/db/poseidon2.c`),
+  selected by `HashId`.
+- Q-S4-4. `F p` takes `p : FieldId` (`BN254` or `Goldilocks`), and
+  `NonZero (F p)` is `F*` (`fInv` takes `NonZero (F p)`; literal zero
+  refuses with `REFUSE_PARTIAL`). `0x...` hex literals check against
+  `Bytes n`, `F p`, `NonZero (F p)`, `NonZero U32`, `NonZero U64`,
+  `Digest h`, `Root h`, `Proof`, `U32` and `U64`; decimal literals above
+  `2^64 - 1` stay `LEX_NAT_RANGE`.
+- Q-S4-5. `AddFits`, `MulFits`, `fits`, `addFits`, `mulFits`, `NonZero`,
+  `nonZero` and `nonZeroValue` are polymorphic across `U32` and `U64`
+  (`Nat` stays kit-only). `u32Sub` and `u64Sub` saturate at zero.
+  `bytesAt` indexes by `Fin n`, and `bytesSlice` takes `SliceFits`
+  evidence (`sliceFits` and `fits`).
+- Q-S4-6. `zkProve` checks `r : Rel (stmtPub P s) (witnessVal W w)` and
+  emits a 32-byte Poseidon2 `Proof` digest over domain tag
+  `notary.zk.proof.v1\0` and canonical quoted tree bytes of `P`, `W`,
+  `Rel` and `pub` (hiding the witness value). `zkVerify` checks that
+  binding. `src/db/export.c` `ex_next` also calls `ex_ready` on
+  `defs[j].type` so type-only dependencies export in declaration order
+  (gate db row (15)).
+
+The S4 mutant set (`notary-lang-work/s4/u5-mutants.md`) has 14 one-site
+mutants covering Words, Field, Record, ZK and `ex_next`. Each mutant
+turns a gate row red (14 of 14 killed).
 
 ## 6. Governance
 
@@ -290,11 +326,15 @@ of the n parties must join).
 | S10 | `fmt`, `check --json`, `query`, `mcp`, `SKILL.md`, `AGENTS.md`, the README table, `docs/TOKENS.md` | `fmt` fixed point; MCP calls answer; the token table is reproducible |
 | S11 | Discovery and funding files, the OpenAPI description, the x402 endpoint, the registry entry | the 402 response carries the price; the files validate |
 
+Status 2026-12-03: slices S1 to S4 are complete (`SPEC.md` section 10). S5
+is next.
+
 ## 10. Open questions (later slices)
 
-The S1 questions are ruled (section 1). The rulings raise these questions.
-Each one has a recommended answer (a). The slice named in each question
-asks it.
+The S1, S3 and S4 questions are ruled (sections 1, 3 and 5), and `SPEC.md`
+O15 is ruled for S4. The rulings leave these open questions for later
+slices. Each one has a recommended answer (a). The slice named in each
+question asks it.
 
 - Q-S3-1 (S3). The Poseidon2 instance for the definition hash. (a) The
   BN254 width-3 parameters of the Poseidon2 paper, a sponge with rate 2,

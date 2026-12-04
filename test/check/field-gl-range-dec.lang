@@ -1,0 +1,2 @@
+-- FIELD_RANGE (S4 U2d): decimal literal equal to Goldilocks modulus 2^64 - 2^32 + 1.
+def x : F Goldilocks := 18446744069414584321

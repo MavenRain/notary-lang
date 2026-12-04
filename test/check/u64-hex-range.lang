@@ -1,0 +1,2 @@
+-- WORD_RANGE (S4 U2b): hex literal above 2^64 - 1 for U64.
+def x : U64 := 0x10000000000000000

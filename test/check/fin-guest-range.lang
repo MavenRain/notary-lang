@@ -1,0 +1,2 @@
+-- FIN_RANGE (S4 U2c): guest Fin 4 literal out of range.
+def k : Fin 4 := 4

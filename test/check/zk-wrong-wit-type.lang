@@ -1,0 +1,4 @@
+-- TYPE_MISMATCH (S4 U4): Witness U32 cannot satisfy a relation over W = F BN254.
+def rel : F BN254 -> F BN254 -> Type 0 :=
+  fun (p : F BN254) => fun (w : F BN254) => Path (F BN254) (fMul BN254 w w) p
+def bad : Proof := zkProve (F BN254) (F BN254) rel (mkStmt (F BN254) 9) (mkWitness U32 3) refl

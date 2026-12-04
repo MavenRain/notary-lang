@@ -1,0 +1,2 @@
+-- REFUSE_PARTIAL (S4 U2d): fInv on BN254 refuses zero literal via NonZero (F BN254).
+def x : F BN254 := fInv BN254 0

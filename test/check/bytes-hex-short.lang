@@ -1,0 +1,2 @@
+-- BYTES_LEN (S4 U2c): hex literal shorter than Bytes 4.
+def b : Bytes 4 := 0xdead

@@ -126,7 +126,7 @@ static void tree_global(TreeBuf *buf, const TreeRefs *refs, uint32_t index) {
     tree_text(buf, def->name);
     return;
   }
-  if (!refs->known[index]) {
+  if (refs->known == NULL || !refs->known[index]) {
     buf->failed = 1;
     return;
   }

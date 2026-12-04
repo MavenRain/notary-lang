@@ -1,0 +1,2 @@
+-- REFUSE_TRAP (S4 U2b): U32 product overflows 2^32 - 1.
+def x : U32 := u32Mul 65536 65536 fits

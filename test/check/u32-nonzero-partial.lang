@@ -1,0 +1,2 @@
+-- REFUSE_PARTIAL: nonZero returns Option (NonZero U32), not NonZero U32.
+def x : U32 := u32Div 7 (nonZero 2)

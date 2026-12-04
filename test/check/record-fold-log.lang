@@ -1,0 +1,2 @@
+-- TYPE_MISMATCH (S4 U3): Log is opaque (no fold on Log).
+def bad : U64 := fold (fun (x : U64) => x) 0 (logEmpty Sha256)

@@ -667,6 +667,109 @@ static int lower_canon(Low *l, Buf *b, const Value *v, Operand *out) {
   case OP_GLUE_ELEM:
   case OP_UNGLUE:
     return refuse(l, "an elim, KMap, Fin or Glue operation");
+  case OP_BOOL:
+  case OP_TRUE:
+  case OP_FALSE:
+  case OP_BOOL_IF:
+  case OP_BOOL_NOT:
+  case OP_BOOL_AND:
+  case OP_BOOL_OR:
+  case OP_BOOL_XOR:
+  case OP_BOOL_EQ:
+  case OP_U32:
+  case OP_U32_ADD:
+  case OP_U32_MUL:
+  case OP_U32_SUB:
+  case OP_U32_DIV:
+  case OP_U32_MOD:
+  case OP_U32_EQ:
+  case OP_U32_LE:
+  case OP_U32_LT:
+  case OP_U32_TO_U64:
+  case OP_U64_TO_U32:
+  case OP_U64:
+  case OP_U64_ADD:
+  case OP_U64_MUL:
+  case OP_U64_SUB:
+  case OP_U64_DIV:
+  case OP_U64_MOD:
+  case OP_U64_EQ:
+  case OP_U64_LE:
+  case OP_U64_LT:
+    return refuse(l, "a Bool, U32 or U64 operation");
+  case OP_BYTES:
+  case OP_BYTES_VAL:
+  case OP_BYTES_ZERO:
+  case OP_BYTES_EQ:
+  case OP_BYTES_CONCAT:
+  case OP_BYTES_AT:
+  case OP_SLICE_FITS:
+  case OP_SLICE_FITS_OF:
+  case OP_BYTES_SLICE:
+  case OP_FIN_TO_U64:
+  case OP_FIN_OF:
+  case OP_FIN_EQ:
+  case OP_FIN_LT:
+    return refuse(l, "a Bytes, SliceFits or Fin operation");
+  case OP_FIELD_ID:
+  case OP_FIELD_BN254:
+  case OP_FIELD_GOLDILOCKS:
+  case OP_F:
+  case OP_F_VAL:
+  case OP_F_ZERO:
+  case OP_F_ONE:
+  case OP_F_ADD:
+  case OP_F_SUB:
+  case OP_F_MUL:
+  case OP_F_NEG:
+  case OP_F_INV:
+  case OP_F_EQ:
+  case OP_F_FROM_U64:
+  case OP_F_FROM_BYTES:
+  case OP_F_TO_BYTES:
+    return refuse(l, "a Field operation");
+  case OP_HASH_ID:
+  case OP_HASH_SHA256:
+  case OP_HASH_POSEIDON2:
+  case OP_DIGEST:
+  case OP_DIGEST_VAL:
+  case OP_ROOT:
+  case OP_ROOT_VAL:
+  case OP_LOG:
+  case OP_LOG_VAL:
+  case OP_INCLUSION:
+  case OP_INCLUSION_VAL:
+  case OP_CONSISTENCY:
+  case OP_CONSISTENCY_VAL:
+  case OP_DIGEST_OF:
+  case OP_DIGEST_BYTES:
+  case OP_DIGEST_EQ:
+  case OP_ROOT_OF:
+  case OP_ROOT_BYTES:
+  case OP_ROOT_EQ:
+  case OP_HASH_LEAF:
+  case OP_HASH_NODE:
+  case OP_LOG_EMPTY:
+  case OP_LOG_SIZE:
+  case OP_LOG_APPEND:
+  case OP_LOG_ROOT:
+  case OP_VERIFY_INCLUSION:
+  case OP_VERIFY_CONSISTENCY:
+    return refuse(l, "a Record operation");
+  case OP_STMT:
+  case OP_STMT_VAL:
+  case OP_STMT_PUB:
+  case OP_ZK_WITNESS:
+  case OP_WITNESS_VAL:
+  case OP_WITNESS_GET:
+  case OP_PROOF:
+  case OP_PROOF_VAL:
+  case OP_PROOF_BYTES:
+  case OP_PROOF_FROM_BYTES:
+  case OP_PROOF_EQ:
+  case OP_ZK_PROVE:
+  case OP_ZK_VERIFY:
+    return refuse(l, "a ZK operation");
   }
   return internal(l, "an unknown operation");
 }
@@ -695,22 +798,24 @@ static int fits_some(Low *l, Buf *b, Slot res) {
   return give(l, &ev, 0) && block_ops(l, b, 1, &ev, 1, &some) && store(l, b, res, some);
 }
 
-/* addFits X Y: an Option block. ADD_CARRY selects the tag: none when the sum
-   is larger than 2^64 - 1, else some fits. */
+/* addFits T X Y: an Option block (Nat only in IR lowering). ADD_CARRY selects
+   the tag: none when the sum is larger than 2^64 - 1, else some fits. */
 static int add_fits_of(Low *l, Buf *b, const Value *v, Operand *out) {
   Operand x;
   Operand y;
   Slot res = slot_new(l);
   Buf carry = buf_under(b);
   Buf fits = buf_under(b);
+  if (!val_is(v->args[0], OP_NAT))
+    return refuse(l, "a U32 or U64 addFits operation");
   *out = slot_get(l, res);
-  return lower(l, b, v->args[0], &x) && lower(l, b, v->args[1], &y) && fits_none(l, &carry, res) &&
+  return lower(l, b, v->args[1], &x) && lower(l, b, v->args[2], &y) && fits_none(l, &carry, res) &&
          fits_some(l, &fits, res) && if_flag(l, b, ex_bin(l, IR_OP_ADD_CARRY, x.w, y.w), &carry, &fits);
 }
 
-/* mulFits X Y: an Option block. some fits when X is 0 or Y is at most
-   (2^64 - 1) / X, else none. The DIV is in the arm where X is not 0, so its
-   right operand is never 0. */
+/* mulFits T X Y: an Option block (Nat only in IR lowering). some fits when X
+   is 0 or Y is at most (2^64 - 1) / X, else none. The DIV is in the arm where
+   X is not 0, so its right operand is never 0. */
 static int mul_fits_of(Low *l, Buf *b, const Value *v, Operand *out) {
   Operand x;
   Operand y;
@@ -719,8 +824,10 @@ static int mul_fits_of(Low *l, Buf *b, const Value *v, Operand *out) {
   Buf other = buf_under(b);
   Buf fits = buf_under(&other);
   Buf over = buf_under(&other);
+  if (!val_is(v->args[0], OP_NAT))
+    return refuse(l, "a U32 or U64 mulFits operation");
   *out = slot_get(l, res);
-  return lower(l, b, v->args[0], &x) && lower(l, b, v->args[1], &y) && fits_some(l, &zero, res) &&
+  return lower(l, b, v->args[1], &x) && lower(l, b, v->args[2], &y) && fits_some(l, &zero, res) &&
          fits_some(l, &fits, res) && fits_none(l, &over, res) &&
          if_flag(l, &other, ex_bin(l, IR_OP_LE, y.w, ex_bin(l, IR_OP_DIV, ex_const(l, UINT64_MAX), x.w)), &fits, &over) &&
          if_flag(l, b, ex_bin(l, IR_OP_EQ, x.w, ex_const(l, 0)), &zero, &other);
@@ -1266,6 +1373,109 @@ static int lower_stuck(Low *l, Buf *b, const Value *v, Operand *out) {
   case OP_GLUE_ELEM:
   case OP_UNGLUE:
     return refuse(l, "an elim, KMap, Fin or Glue operation");
+  case OP_BOOL:
+  case OP_TRUE:
+  case OP_FALSE:
+  case OP_BOOL_IF:
+  case OP_BOOL_NOT:
+  case OP_BOOL_AND:
+  case OP_BOOL_OR:
+  case OP_BOOL_XOR:
+  case OP_BOOL_EQ:
+  case OP_U32:
+  case OP_U32_ADD:
+  case OP_U32_MUL:
+  case OP_U32_SUB:
+  case OP_U32_DIV:
+  case OP_U32_MOD:
+  case OP_U32_EQ:
+  case OP_U32_LE:
+  case OP_U32_LT:
+  case OP_U32_TO_U64:
+  case OP_U64_TO_U32:
+  case OP_U64:
+  case OP_U64_ADD:
+  case OP_U64_MUL:
+  case OP_U64_SUB:
+  case OP_U64_DIV:
+  case OP_U64_MOD:
+  case OP_U64_EQ:
+  case OP_U64_LE:
+  case OP_U64_LT:
+    return refuse(l, "a Bool, U32 or U64 operation");
+  case OP_BYTES:
+  case OP_BYTES_VAL:
+  case OP_BYTES_ZERO:
+  case OP_BYTES_EQ:
+  case OP_BYTES_CONCAT:
+  case OP_BYTES_AT:
+  case OP_SLICE_FITS:
+  case OP_SLICE_FITS_OF:
+  case OP_BYTES_SLICE:
+  case OP_FIN_TO_U64:
+  case OP_FIN_OF:
+  case OP_FIN_EQ:
+  case OP_FIN_LT:
+    return refuse(l, "a Bytes, SliceFits or Fin operation");
+  case OP_FIELD_ID:
+  case OP_FIELD_BN254:
+  case OP_FIELD_GOLDILOCKS:
+  case OP_F:
+  case OP_F_VAL:
+  case OP_F_ZERO:
+  case OP_F_ONE:
+  case OP_F_ADD:
+  case OP_F_SUB:
+  case OP_F_MUL:
+  case OP_F_NEG:
+  case OP_F_INV:
+  case OP_F_EQ:
+  case OP_F_FROM_U64:
+  case OP_F_FROM_BYTES:
+  case OP_F_TO_BYTES:
+    return refuse(l, "a Field operation");
+  case OP_HASH_ID:
+  case OP_HASH_SHA256:
+  case OP_HASH_POSEIDON2:
+  case OP_DIGEST:
+  case OP_DIGEST_VAL:
+  case OP_ROOT:
+  case OP_ROOT_VAL:
+  case OP_LOG:
+  case OP_LOG_VAL:
+  case OP_INCLUSION:
+  case OP_INCLUSION_VAL:
+  case OP_CONSISTENCY:
+  case OP_CONSISTENCY_VAL:
+  case OP_DIGEST_OF:
+  case OP_DIGEST_BYTES:
+  case OP_DIGEST_EQ:
+  case OP_ROOT_OF:
+  case OP_ROOT_BYTES:
+  case OP_ROOT_EQ:
+  case OP_HASH_LEAF:
+  case OP_HASH_NODE:
+  case OP_LOG_EMPTY:
+  case OP_LOG_SIZE:
+  case OP_LOG_APPEND:
+  case OP_LOG_ROOT:
+  case OP_VERIFY_INCLUSION:
+  case OP_VERIFY_CONSISTENCY:
+    return refuse(l, "a Record operation");
+  case OP_STMT:
+  case OP_STMT_VAL:
+  case OP_STMT_PUB:
+  case OP_ZK_WITNESS:
+  case OP_WITNESS_VAL:
+  case OP_WITNESS_GET:
+  case OP_PROOF:
+  case OP_PROOF_VAL:
+  case OP_PROOF_BYTES:
+  case OP_PROOF_FROM_BYTES:
+  case OP_PROOF_EQ:
+  case OP_ZK_PROVE:
+  case OP_ZK_VERIFY:
+    return refuse(l, "a ZK operation");
   }
   return internal(l, "an unknown operation");
 }

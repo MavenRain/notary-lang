@@ -1,0 +1,4 @@
+-- PATH_END (S4 U4): refl fails when witness 3 does not satisfy 3^2 = 10.
+def rel : F BN254 -> F BN254 -> Type 0 :=
+  fun (p : F BN254) => fun (w : F BN254) => Path (F BN254) (fMul BN254 w w) p
+def bad : Proof := zkProve (F BN254) (F BN254) rel (mkStmt (F BN254) 10) (mkWitness (F BN254) 3) refl

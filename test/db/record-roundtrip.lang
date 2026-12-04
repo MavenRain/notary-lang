@@ -1,0 +1,17 @@
+-- S4 U3 gate row (18): export round-trip with Record types, ops, and 64-hex Digest/Root literals.
+def l0 : Log Sha256 := logEmpty Sha256
+def l1 : Log Sha256 := logAppend Sha256 0 l0 bytesEmpty fits
+def l2 : Log Sha256 := logAppend Sha256 1 l1 0x00 fits
+def sz : U64 := logSize Sha256 l2
+def r1 : Root Sha256 := logRoot Sha256 l1
+def r2 : Root Sha256 := logRoot Sha256 l2
+def d0 : Digest Sha256 := hashLeaf Sha256 0 bytesEmpty
+def d1 : Digest Sha256 := digestOf Sha256 (digestBytes Sha256 (hashLeaf Sha256 1 0x00))
+def d01 : Digest Sha256 := hashNode Sha256 d0 d1
+def rlit : Root Sha256 := rootOf Sha256 (rootBytes Sha256 0xfac54203e7cc696cf0dfcb42c92a1d9dbaf70ad9e621f4bd8d98662f00e3c125)
+def req : Bool := rootEq Sha256 r2 rlit
+def deq : Bool := digestEq Sha256 d01 0xfac54203e7cc696cf0dfcb42c92a1d9dbaf70ad9e621f4bd8d98662f00e3c125
+def inc : Bool := verifyInclusion Sha256 r2 (mkInclusion Sha256 0 2 (fmEta (Digest Sha256) d1)) 0 bytesEmpty
+def con : Bool := verifyConsistency Sha256 r1 r2 (mkConsistency Sha256 1 2 (fmEta (Digest Sha256) d1))
+def p2r : Root Poseidon2 := logRoot Poseidon2 (logAppend Poseidon2 0 (logEmpty Poseidon2) bytesEmpty fits)
+def l0Refl : Path (Log Sha256) l0 l0 := refl

@@ -1,0 +1,4 @@
+-- TYPE_MISMATCH (S4 U3): cannot mix Root Sha256 with Inclusion Poseidon2.
+def r : Root Sha256 := logRoot Sha256 (logEmpty Sha256)
+def p : Inclusion Poseidon2 := mkInclusion Poseidon2 0 1 (fmUnit (Digest Poseidon2))
+def bad : Bool := verifyInclusion Sha256 r p 0 bytesEmpty

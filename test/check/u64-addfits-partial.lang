@@ -1,0 +1,2 @@
+-- REFUSE_PARTIAL: addFits returns Option (AddFits U64 1 2), not AddFits U64 1 2.
+def w : AddFits U64 1 2 := addFits 1 2

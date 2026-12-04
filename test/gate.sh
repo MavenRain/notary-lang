@@ -394,14 +394,15 @@ fk refused" ] || { echo "FAIL dbtool fk: got $got"; fail=$((fail + 1)); }
 dbrows=$((dbrows + 1))
 mkdir -p "$tmp/e5dir"
 e5list() {
-  sqlite3 "$1" "SELECT hex(hash) FROM defs ORDER BY 1; SELECT namespace, name, hex(hash) FROM names ORDER BY 1, 2" 2>&1
+  sqlite3 "$1" "SELECT hex(hash) FROM defs ORDER BY 1; SELECT namespace, name, hex(hash) FROM names ORDER BY 1, 2"
 }
 { command -v sqlite3 > /dev/null 2>&1 &&
   build/langc --db "$tmp/e5a.db" add test/db/base.lang > "$tmp/e5.out" 2>&1 &&
   build/langc --db "$tmp/e5a.db" export "$tmp/e5dir" >> "$tmp/e5.out" 2>&1 &&
   build/langc --db "$tmp/e5b.db" add "$tmp/e5dir/program.lang" >> "$tmp/e5.out" 2>&1 &&
-  [ "$(e5list "$tmp/e5a.db" | wc -l | tr -d ' ')" = 9 ] &&
-  [ "$(e5list "$tmp/e5a.db")" = "$(e5list "$tmp/e5b.db")" ]; } ||
+  e5a=$(e5list "$tmp/e5a.db") && e5b=$(e5list "$tmp/e5b.db") &&
+  [ "$(printf '%s\n' "$e5a" | wc -l | tr -d ' ')" = 9 ] &&
+  [ "$e5a" = "$e5b" ]; } ||
   { echo "FAIL langc export round trip: $(head -4 "$tmp/e5.out" | tr '\n' ' ')"; fail=$((fail + 1)); }
 # An output path that aliases the database must leave its bytes intact.
 dbrows=$((dbrows + 1))
@@ -445,15 +446,16 @@ got=$(rcpair 6 sup same)
 dbrows=$((dbrows + 1))
 mkdir -p "$tmp/rc7dir"
 rcnames() {
-  sqlite3 "$1" "SELECT namespace, name, hex(hash) FROM names ORDER BY 1, 2" 2>&1
+  sqlite3 "$1" "SELECT namespace, name, hex(hash) FROM names ORDER BY 1, 2"
 }
 got=$(rcpair 7 dep same)
 { command -v sqlite3 > /dev/null 2>&1 &&
   [ "$got" = 'rc 0 bytes DIFFER {"defs":2,"types":0,"refs":3,"names":0,"repointed":2} ' ] &&
   build/langc --db "$tmp/rc7.db" export "$tmp/rc7dir" > "$tmp/rc7x.out" 2>&1 &&
   build/langc --db "$tmp/rc7b.db" add "$tmp/rc7dir/program.lang" >> "$tmp/rc7x.out" 2>&1 &&
-  [ "$(rcnames "$tmp/rc7.db" | wc -l | tr -d ' ')" = 3 ] &&
-  [ "$(rcnames "$tmp/rc7.db")" = "$(rcnames "$tmp/rc7b.db")" ]; } ||
+  rc7a=$(rcnames "$tmp/rc7.db") && rc7b=$(rcnames "$tmp/rc7b.db") &&
+  [ "$(printf '%s\n' "$rc7a" | wc -l | tr -d ' ')" = 3 ] &&
+  [ "$rc7a" = "$rc7b" ]; } ||
   { echo "FAIL langc re-check repoint: got $got / $(head -4 "$tmp/rc7x.out" 2>&1 | tr '\n' ' ')"; fail=$((fail + 1)); }
 # Row (8): recheck-newtype.lang gives swap a new type, and twice of
 # recheck-dep.lang uses swap: the fault "new type repoint with dependents",
@@ -642,9 +644,72 @@ mkdir -p "$tmp/o14dir"
   build/langc --db "$tmp/o14a.db" add test/db/order.lang > "$tmp/o14.out" 2>&1 &&
   build/langc --db "$tmp/o14a.db" export "$tmp/o14dir" >> "$tmp/o14.out" 2>&1 &&
   build/langc --db "$tmp/o14b.db" add "$tmp/o14dir/program.lang" >> "$tmp/o14.out" 2>&1 &&
-  [ "$(e5list "$tmp/o14a.db" | wc -l | tr -d ' ')" = 5 ] &&
-  [ "$(e5list "$tmp/o14a.db")" = "$(e5list "$tmp/o14b.db")" ]; } ||
+  o14a=$(e5list "$tmp/o14a.db") && o14b=$(e5list "$tmp/o14b.db") &&
+  [ "$(printf '%s\n' "$o14a" | wc -l | tr -d ' ')" = 5 ] &&
+  [ "$o14a" = "$o14b" ]; } ||
   { echo "FAIL langc export order: $(head -4 "$tmp/o14.out" | tr '\n' ' ')"; fail=$((fail + 1)); }
+# Row (15): export dependency order when the dependency is only in the type
+# (S4 U2, Q-S4-6 ex_next fix). alpha sorts before zty; store_hash_def quotes
+# types (unfolding globals), so this row writes a valid EX_DEF(zty) type tree
+# into t15a.db to exercise ex_next on defs[j].type without moving S3 pins.
+dbrows=$((dbrows + 1))
+mkdir -p "$tmp/t15dir"
+{ command -v sqlite3 > /dev/null 2>&1 &&
+  build/langc --db "$tmp/t15orig.db" add test/db/type-order.lang > "$tmp/t15.out" 2>&1 &&
+  cp "$tmp/t15orig.db" "$tmp/t15a.db" &&
+  t15z=$(sqlite3 "$tmp/t15a.db" "SELECT hex(hash) FROM names WHERE name = 'zty'") &&
+  [ "${#t15z}" = 64 ] &&
+  sqlite3 "$tmp/t15a.db" "INSERT INTO defs (hash, kind, tree, type_hash) VALUES (zeroblob(32), 'type', X'02${t15z}', NULL); UPDATE defs SET type_hash = zeroblob(32) WHERE hash = (SELECT hash FROM names WHERE name = 'alpha');" >> "$tmp/t15.out" 2>&1 &&
+  build/langc --db "$tmp/t15a.db" export "$tmp/t15dir" >> "$tmp/t15.out" 2>&1 &&
+  build/langc --db "$tmp/t15b.db" add "$tmp/t15dir/program.lang" >> "$tmp/t15.out" 2>&1 &&
+  t15o=$(e5list "$tmp/t15orig.db") && t15b=$(e5list "$tmp/t15b.db") &&
+  [ "$(printf '%s\n' "$t15o" | wc -l | tr -d ' ')" = 6 ] &&
+  [ "$t15o" = "$t15b" ]; } ||
+  { echo "FAIL langc export type order: $(head -4 "$tmp/t15.out" | tr '\n' ' ')"; fail=$((fail + 1)); }
+# Row (16): export round-trip with Bytes, SliceFits, and Fin (S4 U2c).
+dbrows=$((dbrows + 1))
+mkdir -p "$tmp/b16dir"
+{ command -v sqlite3 > /dev/null 2>&1 &&
+  build/langc --db "$tmp/b16a.db" add test/db/bytes-order.lang > "$tmp/b16.out" 2>&1 &&
+  build/langc --db "$tmp/b16a.db" export "$tmp/b16dir" >> "$tmp/b16.out" 2>&1 &&
+  build/langc --db "$tmp/b16b.db" add "$tmp/b16dir/program.lang" >> "$tmp/b16.out" 2>&1 &&
+  b16a=$(e5list "$tmp/b16a.db") && b16b=$(e5list "$tmp/b16b.db") &&
+  [ "$(printf '%s\n' "$b16a" | wc -l | tr -d ' ')" = 12 ] &&
+  [ "$b16a" = "$b16b" ]; } ||
+  { echo "FAIL langc export bytes order: $(head -4 "$tmp/b16.out" | tr '\n' ' ')"; fail=$((fail + 1)); }
+# Row (17): export round-trip with BN254, Goldilocks, NonZero (F p), and 254-bit hex (S4 U2d).
+dbrows=$((dbrows + 1))
+mkdir -p "$tmp/f17dir"
+{ command -v sqlite3 > /dev/null 2>&1 &&
+  build/langc --db "$tmp/f17a.db" add test/db/field-roundtrip.lang > "$tmp/f17.out" 2>&1 &&
+  build/langc --db "$tmp/f17a.db" export "$tmp/f17dir" >> "$tmp/f17.out" 2>&1 &&
+  build/langc --db "$tmp/f17b.db" add "$tmp/f17dir/program.lang" >> "$tmp/f17.out" 2>&1 &&
+  f17a=$(e5list "$tmp/f17a.db") && f17b=$(e5list "$tmp/f17b.db") &&
+  [ "$(printf '%s\n' "$f17a" | wc -l | tr -d ' ')" = 15 ] &&
+  [ "$f17a" = "$f17b" ]; } ||
+  { echo "FAIL langc export field roundtrip: $(head -4 "$tmp/f17.out" | tr '\n' ' ')"; fail=$((fail + 1)); }
+# Row (18): export round-trip with Record types, ops, and 64-hex Digest/Root literals (S4 U3).
+dbrows=$((dbrows + 1))
+mkdir -p "$tmp/r18dir"
+{ command -v sqlite3 > /dev/null 2>&1 &&
+  build/langc --db "$tmp/r18a.db" add test/db/record-roundtrip.lang > "$tmp/r18.out" 2>&1 &&
+  build/langc --db "$tmp/r18a.db" export "$tmp/r18dir" >> "$tmp/r18.out" 2>&1 &&
+  build/langc --db "$tmp/r18b.db" add "$tmp/r18dir/program.lang" >> "$tmp/r18.out" 2>&1 &&
+  r18a=$(e5list "$tmp/r18a.db") && r18b=$(e5list "$tmp/r18b.db") &&
+  [ "$(printf '%s\n' "$r18a" | wc -l | tr -d ' ')" = 39 ] &&
+  [ "$r18a" = "$r18b" ]; } ||
+  { echo "FAIL langc export record roundtrip: $(head -4 "$tmp/r18.out" | tr '\n' ' ')"; fail=$((fail + 1)); }
+# Row (19): export round-trip with Words, Field, Record, and ZK (S4 U4).
+dbrows=$((dbrows + 1))
+mkdir -p "$tmp/z19dir"
+{ command -v sqlite3 > /dev/null 2>&1 &&
+  build/langc --db "$tmp/z19a.db" add test/db/s4-full-roundtrip.lang > "$tmp/z19.out" 2>&1 &&
+  build/langc --db "$tmp/z19a.db" export "$tmp/z19dir" >> "$tmp/z19.out" 2>&1 &&
+  build/langc --db "$tmp/z19b.db" add "$tmp/z19dir/program.lang" >> "$tmp/z19.out" 2>&1 &&
+  z19a=$(e5list "$tmp/z19a.db") && z19b=$(e5list "$tmp/z19b.db") &&
+  [ "$(printf '%s\n' "$z19a" | wc -l | tr -d ' ')" = 79 ] &&
+  [ "$z19a" = "$z19b" ]; } ||
+  { echo "FAIL langc export s4 full roundtrip: $(head -4 "$tmp/z19.out" | tr '\n' ' ')"; fail=$((fail + 1)); }
 echo "db rows: $dbrows checked"
 
 # design/DESIGN.md keeps the USER request byte-exact, so the scan skips it.

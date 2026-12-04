@@ -64,8 +64,13 @@ hash. `langc query FORM ARG` reads the database (`README.md` section
 "Codebase verbs").
 
 The domain file `domain/domain.lang` gives the fixed first definitions.
-Today it holds the kit sample (`Color`, `Item`, `Stack`, `Tree`, `Lot`).
-The fixed first definitions of notary-lang: not ruled (slice S4).
+It holds the Cubical TT prelude (`transport`, `subst`, `J`, `trans`,
+`isProp`, `isSet`, `S1`, `Trunc1`, `Trunc0`, `Size`, `Bag`, `FreeMon`,
+`Pos`, `SwapWord` and others) and the IR test families (`Tree`, `Signal`,
+`Window`, `Hop`, `Echo`). RULED 2026-12-02
+(USER, Q-S4-2): the domain file keeps these definitions. The S4 base
+signature of sections 5 and 6 is core in C (`VIS_GUEST`), not a domain
+family.
 
 ## 3. Type formers
 
@@ -75,8 +80,8 @@ the host form of each former.
 
 | ID | Status on tcc-wasm | Effect on this language | Open item |
 |---|---|---|---|
-| F15 | PARTIAL: only the domain file declares an indexed family; a constructor takes the indices first; no field type refers to an index; the index erases on Wasm | `Fin n`, `Bytes n` and `Share n` (section 5) need an index. The host form of each: not ruled (slices S4, S7) | O15 |
-| F6 | DONE with a host limit: a fold over a run-time tree refuses with `REFUSE_RUNTIME_TREE` | The record is a Merkle mountain range (a tree). Its run-time form: not ruled (slice S4) | O15 |
+| F15 | PARTIAL: only the domain file declares an indexed family; a constructor takes the indices first; no field type refers to an index; the index erases on Wasm | `Fin n`, `Bytes n` and `Share n` (section 5) need an index. `Fin n` and `Bytes n` are core in C with a `U64` index (Q-S4-1). `Share n`: not ruled (slice S7) | O15 (RULED for S4) |
+| F6 | DONE with a host limit: a fold over a run-time tree refuses with `REFUSE_RUNTIME_TREE` | The record `Log` is an opaque Merkle mountain range of at most 64 peak digests, so no tree exists at run time and `Log` has no `fold` (Q-S4-1) | O15 (RULED for S4) |
 | F9 | DONE with a host limit: a function value at run time refuses with `REFUSE_RUNTIME_CLOSURE` | The entries are first order | none |
 | F12, F13 | DONE: `Path A x y`, `PathP` and the interval `I`; `refl`, `sym`, `cong` and `funExt` are builtins; `trans` (by `hcomp`) and `transport` (by `transp`) are guest definitions; a path erases on Wasm | The Cubical TT kernel port of S2 gives paths (Q-S1-4). `Path` replaces `Eq` (Q-S2-4) | none |
 
@@ -95,9 +100,12 @@ flag (`formers/tcc-wasm.md`; `docs/PLAN.md` section 2).
 - **Filterable**: `filter` on `Option` and `List`. `filter` on `Sum`
   refuses with `TYPE_MISMATCH` (`test/check/filter-sum.lang`).
 
-The host does not give these carriers: the record (`Log`), the cofree
-duals of PLAN R5, and each base type of section 5. `fold` on `Log`: not
-ruled (slice S4).
+The host does not give these carriers: the cofree duals of PLAN R5 and
+the base types of slices S7 and S9. RULED 2026-12-02 (USER, Q-S4-1):
+`Log h` is an opaque O(log n) Merkle mountain range, that is, the leaf
+count and at most 64 peak digests. No binary tree exists at run time.
+`fold` on `Log` refuses with `TYPE_MISMATCH`
+(`test/check/record-fold-log.lang`).
 
 ## 5. Core types
 
@@ -108,10 +116,10 @@ rulings. The slice of each group fixes its exact list.
 
 | Type | Meaning (design section) | Definition |
 |---|---|---|
-| `Bool`, `Fin n`, `U32`, `U64`, `Bytes n` | Words: the data of the record and of the protocol (section 1) | Not ruled (slice S4). The kit has `Flag` and `Nat` (u64) today. |
-| `F`, `F*` | The proof field and its nonzero elements (section 1) | `F` is the BN254 scalar field and Goldilocks (Q-S1-7). The definition hash uses BN254. Host form: not ruled (slice S4). Probe-forced: `Nat` is u64, so a BN254 element needs more than one word (`probe/CAPABILITY.md` section 4). |
-| `Digest`, `Log`, `Root`, `Inclusion`, `Consistency` | The append-only public record of content hashes and its proofs (section 1) | The RFC 9162 shape over a Merkle mountain range (reading). Host form: not ruled (slice S4). |
-| `Stmt`, `Witness`, `Proof` | ZK: a statement, its witness and a proof (section 1) | PLONKish (Halo2, KZG on BN254) and AIR (STARK, Goldilocks) from one constraint IR (Q-S1-6). Host form: not ruled (slices S4, S6). |
+| `Bool`, `Fin n`, `U32`, `U64`, `Bytes n` | Words: the data of the record and of the protocol (section 1) | Core in C (Q-S4-1). `Fin n` and `Bytes n` take a `U64` index, and `BYTES_MAX` bounds `n`. A literal is decimal or `0x...` hex, and the checker checks it against its type (Q-S4-4). `Nat` stays kit-only (Q-S4-5). |
+| `F p`, `NonZero (F p)` | The proof field and its nonzero elements (section 1) | `p : FieldId` is `BN254` (the scalar field) or `Goldilocks` (Q-S1-7). `NonZero (F p)` is `F*` (Q-S4-4). Core in C (`src/base/field.c`). The checker checks a literal against the modulus. The definition hash uses BN254. Probe-forced: `Nat` is u64, so a BN254 element needs more than one word (`probe/CAPABILITY.md` section 4). |
+| `Digest h`, `Log h`, `Root h`, `Inclusion h`, `Consistency h` | The append-only public record of content hashes and its proofs (section 1) | RFC 9162 section 2.1 over a Merkle mountain range (`src/base/merkle.c`). `h : HashId` is `Sha256` (exact RFC 9162; the golden vectors pass) or `Poseidon2` (the O16 instance) (Q-S4-3). Core in C. `Log h` is opaque (section 4). |
+| `Stmt`, `Witness`, `Proof` | ZK: a statement, its witness and a proof (section 1) | Core in C with check and eval (Q-S4-6). A `Proof` is a 32-byte Poseidon2 digest over domain tag `notary.zk.proof.v1\0` and canonical quoted tree bytes of `P`, `W`, `Rel` and `pub`; it does not depend on the witness value. PLONKish (Halo2, KZG on BN254) and AIR (STARK, Goldilocks) from one constraint IR (Q-S1-6): slice S6. |
 | `Pk`, `Sk`, `Bk`, `Ct` | FHE: the public key, the secret key, the bootstrap key and a ciphertext (section 1) | TFHE. One ciphertext holds one bit. No level index (Q-S1-8). Parameter set: not ruled (slice S7). |
 | `Share n`, `MacKey`, `Triple`, `Abort` | MPC: a share among n parties, the MAC key, a Beaver triple and the abort result (section 1) | Dishonest-majority SPDZ with MACs. `Abort` has no party field (Q-S1-9). Host form: not ruled (slice S7). |
 | `Model`, `Prompt`, `Genome`, `Fitness`, `Seed`, `GovProof` | Governance: the LLM, its input, a candidate amendment (reading), its score, the PRNG seed and the proof of governance (section 1) | The `Model` type carries the file size, at most 3,000,000,000 bytes (Q-S1-11). `GovProof` proves the inference of a small distilled scorer only (Q-S1-12). Host form: not ruled (slice S9). |
@@ -123,16 +131,16 @@ ruled" until the slice of its group.
 
 | Operation | Type | Meaning (design section) |
 |---|---|---|
-| The word arithmetic, compare, concat, slice by `Fin` | not ruled (slice S4) | One form for each operation. The checker discharges the no-overflow obligation, or it refuses (Q-S1-5; section 1). |
-| add, sub, mul, inverse, equality on `F` | not ruled (slice S4) | The field operations. The inverse takes `F*`, so it has no zero case (section 1). |
-| `append`, `root`, verify inclusion, verify consistency | not ruled (slice S4) | The record operations (section 1). |
-| `prove`, `verify` | not ruled (slices S4, S6) | ZK. The input type of `prove` carries the relation proof, so each well-typed input has a witness that satisfies each constraint (E-4; section 1). |
+| `true`, `false`, `boolIf`, `boolNot`, `boolAnd`, `boolOr`, `boolXor`, `boolEq`; `u32Add`, `u32Mul`, `u32Sub`, `u32Div`, `u32Mod`, `u32Eq`, `u32Le`, `u32Lt`, `u32ToU64`, `u64ToU32` and the `u64` forms; `fits`, `addFits`, `mulFits`, `sliceFits`, `nonZero`, `nonZeroValue`; `finAdd`, `finNeg`, `finOf`, `finToU64`, `finEq`, `finLt`; `bytesEmpty`, `bytesZero`, `bytesEq`, `bytesConcat`, `bytesAt`, `bytesSlice` | core in C (S4, Q-S4-5) | One form for each operation. Add and mul take `AddFits` and `MulFits` evidence (polymorphic over `U32` and `U64`, and `Nat` in `--kit`); sub saturates at zero; `bytesAt` takes a `Fin n`; `bytesSlice` takes `SliceFits` evidence. The checker discharges each overflow, zero-divisor and bounds obligation, or it refuses (Q-S1-5; section 1). |
+| `fZero`, `fOne`, `fAdd`, `fSub`, `fMul`, `fNeg`, `fInv`, `fEq`, `fFromU64`, `fFromBytes`, `fToBytes` | core in C (S4, Q-S4-4) | The field operations on `F p`. The inverse has no zero case (section 1; `test/check/field-bn254-inv-zero.lang`). |
+| `digestOf`, `digestBytes`, `digestEq`, `rootOf`, `rootBytes`, `rootEq`, `hashLeaf`, `hashNode`, `logEmpty`, `logSize`, `logAppend`, `logRoot`, `mkInclusion`, `mkConsistency`, `verifyInclusion`, `verifyConsistency` | core in C (S4, Q-S4-3) | The record operations (section 1): RFC 9162 sections 2.1.3 and 2.1.4. `logAppend` takes `AddFits U64 (logSize h log) 1`. A proof path is a `FreeMon (Digest h)`. A verify returns `Bool`. |
+| `mkStmt`, `stmtPub`, `mkWitness`, `witnessVal`, `zkProve`, `zkVerify`, `proofBytes`, `proofFromBytes`, `proofEq` | core in C (S4, Q-S4-6); circuit targets slice S6 | ZK. `zkProve` takes `r : Rel (stmtPub P s) (witnessVal W w)`, so each well-typed input has a witness that satisfies the relation (E-4; section 1). `zkVerify` gives `true` only for a proof matching the domain-tagged Poseidon2 digest of canonical `P`, `W`, `Rel` and `pub`. |
 | encrypt, decrypt, `not`, `and`, `or`, `xor`, `mux` | not ruled (slice S7) | The TFHE gates. A bootstrap follows each binary gate (Q-S1-8, E-5; section 1). |
 | share, add, mul with a Beaver triple, open | not ruled (slice S7) | SPDZ. `open` checks the MAC and gives `Abort` on a bad MAC (Q-S1-9, E-6; section 1). |
 | `infer`, select, crossover, mutate, `amend`, prove and verify a `GovProof` | not ruled (slice S9) | Governance. `infer` is deterministic and greedy, with a fixed token bound. An amendment is a codebase transaction (section 1; `docs/PLAN.md` section 6). |
-| `natAdd`, `natMul` | `(a b : Nat) -> AddFits a b -> Nat`, `(a b : Nat) -> MulFits a b -> Nat` | Addition and multiplication require evidence that the result fits in a u64. |
-| `addFits`, `mulFits` | `(a b : Nat) -> Option (AddFits a b)`, `(a b : Nat) -> Option (MulFits a b)` | Produce the evidence when the result fits and `none` on overflow. |
-| `natSub`, `natEq`, `natLe` | `Nat -> Nat -> Nat`, `Nat -> Nat -> Flag`, `Nat -> Nat -> Flag` | Subtraction saturates at zero. Equality and order return a `Flag`. |
+| `natAdd`, `natMul` | `(a b : Nat) -> AddFits Nat a b -> Nat`, `(a b : Nat) -> MulFits Nat a b -> Nat` (kit-only) | Kit-only `Nat` addition and multiplication require evidence that the result fits in a u64. |
+| `addFits`, `mulFits` | `[T] -> (a b : T) -> Option (AddFits T a b)` / `Option (MulFits T a b)` | Polymorphic over `U32` and `U64` (and kit-only `Nat`); produce the evidence when the result fits and `none` on overflow. |
+| `natSub`, `natEq`, `natLe` | `Nat -> Nat -> Nat`, `Nat -> Nat -> Flag`, `Nat -> Nat -> Flag` (kit-only) | Kit-only subtraction saturates at zero. Equality and order return a `Flag`. |
 
 The roles (Q-S1-10): ZK proves each append and each amendment. FHE keeps
 the submission queue encrypted until the order is fixed. MPC holds the
@@ -171,7 +179,7 @@ An instance is a top-level definition whose type is a data type (F14).
 | `Flag` | 0 or 1 in an i64 |
 | A data type | the heap form of `docs/host/README.md` |
 | A definition hash | 32 bytes, big-endian (`docs/PLAN.md` section 3) |
-| The base types of section 5 | not ruled (slices S4, S7, S9) |
+| The base types of section 5 | S4 gives check and eval only; S4 types are not Wasm entry types (non-`Nat`/`Flag` definitions are skipped during lowering), and IR lowering (`src/front/lower.c`, `REFUSE_LOWER`) refuses any residual S4 operation inside a lowered `Nat`/`Flag` entry; target encodings: not ruled (slices S5, S7, S9) |
 
 ## 8. Host and target
 
@@ -200,7 +208,7 @@ and reads it back; a value that is not 1 is a fault (O22). The schema is
 the probe schema with `PRAGMA user_version = 1`. The key of a definition
 is the Poseidon2 hash (BN254 scalar field, width 3; O16) of its canonical
 tree bytes and the 32-byte hash of its type. `test/gate.sh` prints
-`db rows: 15 checked`. The S1 probe baseline above (`foreign_keys 0`) does
+`db rows: 21 checked`. The S1 probe baseline above (`foreign_keys 0`) does
 not change: the probe opens a connection without the pragma.
 
 Each module in the differential gate (`test/gate.sh`) passes
@@ -250,8 +258,11 @@ answers verbatim.
   the account-wide `FUNDING.yml` and a native `langc serve` with
   placeholders (Q-S1-14 (a)). Slice S11.
 - O15. The host form of each base type (a core type in C or a domain
-  family) and the run-time form of the record tree. Not ruled (slice S4;
-  FHE and MPC types slice S7; governance types slice S9).
+  family) and the run-time form of the record tree. RULED 2026-12-02
+  (USER) for S4 (Q-S4-1 to Q-S4-6): the Words, Field, Record and ZK types
+  are core types in C (`VIS_GUEST`), and `Log` is an opaque Merkle
+  mountain range of at most 64 peak digests with no `fold`. FHE and MPC
+  types: not ruled (slice S7). Governance types: not ruled (slice S9).
 - O16. The Poseidon2 instance (Q-S3-1). RULED 2026-12-01 (USER): the
   paper instance (Q-S3-1 (a)). The BN254 scalar field, width 3, R_F 8,
   R_P 56, S-box x^5, external matrix circ(2, 1, 1), internal matrix
@@ -296,6 +307,15 @@ Status 2026-12-02: S3 is complete. The USER ruled O16, O22 and Q-S3-1 to
 Q-S3-14. The codebase database has the schema, the Poseidon2 hash of the
 canonical tree bytes, the verbs `add`, `export`, `rename` and `query`,
 the re-check of the stored dependents on a same-type repoint and a busy
-timeout of 1000 ms. `test/gate.sh` has 15 db rows, and the 8 mutants of
+timeout of 1000 ms. `test/gate.sh` has 16 S3 db rows, and the 8 mutants of
 `notary-lang-work/s3/u5-mutants.md` each turn a row red (8 of 8 killed).
-S4 is next.
+
+Status 2026-12-03: S4 is complete. The USER ruled O15 for S4 and Q-S4-1
+to Q-S4-6. The base signature (Words, Field, Record, ZK) is core in C
+with check and eval. The RFC 9162 SHA-256 golden vectors pass in eval.
+`src/db/export.c` `ex_next` also calls `ex_ready` on `defs[j].type` so a
+definition waits for its type dependencies. The 14 mutants of
+`notary-lang-work/s4/u5-mutants.md` each turn a row red (14 of 14 killed).
+The gate gives 35 examples, 21 parse refusals, 207 check refusals, 193
+evals, 38 wasm rows, 2001 differential rows with 0 failures and 21 db rows.
+S5 is next.

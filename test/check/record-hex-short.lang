@@ -1,0 +1,2 @@
+-- BYTES_LEN (S4 U3): Digest hex literal must be exactly 64 hex digits.
+def bad : Digest Sha256 := 0x00112233

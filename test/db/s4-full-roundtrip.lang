@@ -1,0 +1,35 @@
+-- S4 U4 gate row (19): full S4 round-trip across Words, Field, Record, and ZK.
+def wFlag : Bool := boolAnd true (boolNot false)
+def wU32 : U32 := u32Add 40 2 fits
+def wU64 : U64 := u64Add (u32ToU64 wU32) 10 fits
+def wBytes : Bytes 4 := bytesConcat 2 2 fits 0xdead 0xbeef
+def wSlice : Bytes 2 := bytesSlice 4 1 2 fits wBytes
+def wFin : Fin 5 := finAdd 5 3 4
+
+def fBn : F BN254 := 0x123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0
+def fBnNz : NonZero (F BN254) := 0x123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0
+def fBnOne : F BN254 := fMul BN254 fBn (fInv BN254 fBnNz)
+def fGl : F Goldilocks := fMul Goldilocks 21 2
+
+def rLog0 : Log Sha256 := logEmpty Sha256
+def rLog1 : Log Sha256 := logAppend Sha256 0 rLog0 bytesEmpty fits
+def rLog2 : Log Sha256 := logAppend Sha256 1 rLog1 0x00 fits
+def rRoot2 : Root Sha256 := logRoot Sha256 rLog2
+def rLeaf1 : Digest Sha256 := hashLeaf Sha256 1 0x00
+def rInc : Bool := verifyInclusion Sha256 rRoot2 (mkInclusion Sha256 0 2 (fmEta (Digest Sha256) rLeaf1)) 0 bytesEmpty
+
+def zRel : F BN254 -> F BN254 -> Type 0 :=
+  fun (p : F BN254) => fun (w : F BN254) => Path (F BN254) (fMul BN254 w w) p
+def zStmt : Stmt (F BN254) := mkStmt (F BN254) 9
+def zPub : F BN254 := stmtPub (F BN254) zStmt
+def zWit : Witness (F BN254) := mkWitness (F BN254) 3
+def zWitV : F BN254 := witnessVal (F BN254) zWit
+def zProof : Proof := zkProve (F BN254) (F BN254) zRel zStmt zWit refl
+def zBytes : Bytes 32 := proofBytes zProof
+def zLit : Proof := 0x0000000000000000000000000000000000000000000000000000000000000001
+def zFrom : Proof := proofFromBytes zBytes
+def zEq : Bool := proofEq zProof zFrom
+def zVerOk : Bool := zkVerify (F BN254) (F BN254) zRel zStmt zProof
+def zVerBad : Bool := zkVerify (F BN254) (F BN254) zRel zStmt zLit
+def fPair : Prod (F BN254) Unit := pair 0x1 unit
+def fInferRefl : (b : Bool) -> Path (F BN254) (first (boolIf b fPair fPair)) (first (boolIf b fPair fPair)) := fun (b : Bool) => refl

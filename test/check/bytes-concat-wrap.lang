@@ -1,0 +1,5 @@
+-- BYTES_RANGE: bytesConcat rejects lengths whose uint64 sum wraps around.
+def mkBytes : (n : U64) -> Type 0 := fun (n : U64) => Bytes n
+def wrap : (w : AddFits U64 18446744073709551615 2) -> (a : mkBytes 18446744073709551615) -> (b : Bytes 2) -> Bytes (u64Add 18446744073709551615 2 w) :=
+  fun (w : AddFits U64 18446744073709551615 2) (a : mkBytes 18446744073709551615) (b : Bytes 2) =>
+    bytesConcat 18446744073709551615 2 w a b

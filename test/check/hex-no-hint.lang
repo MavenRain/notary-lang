@@ -1,0 +1,2 @@
+-- TYPE_INFER (S4 U2b): hex literal without a declared target type.
+def x : Unit := first (pair unit 0x01)

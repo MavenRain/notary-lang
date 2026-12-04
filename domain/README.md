@@ -1,10 +1,11 @@
 # Domain slot
 
 In S2 the domain is the kernel prelude and the IR test families of
-rampart-lang b935f1a (which is pontoon-lang a82331d).
-`domain/domain.lang` holds the domain. At build time, `tcc -run
-gen/embed.c` copies it into `build/domain.c`, so the domain is part of
-`build/langc`. `langc` loads the domain first, then the program.
+rampart-lang b935f1a (which is pontoon-lang a82331d). Under the S4 ruling
+Q-S4-2 (2026-12-02, `SPEC.md` section 2), `domain/domain.lang` keeps
+these definitions. At build time, `tcc -run gen/embed.c` copies it into
+`build/domain.c`, so the domain is part of `build/langc`. `langc` loads
+the domain first, then the program.
 
 ## What the file holds
 
@@ -75,15 +76,28 @@ the lowering refuses a fold over a run-time tree with
 the family must be here. The blocks `Signal` / `Window` and `Hop` /
 `Echo` exist only for the block rows.
 
+## S4 base signature
+
+Under Q-S4-1 and Q-S4-2 (`docs/PLAN.md` section 5; `SPEC.md` sections 2,
+5 and 6), the four S4 groups (Words, Field, Record and ZK) are core types
+and operations in C (`VIS_GUEST` in `src/front/check.c`), not domain
+families in `domain/domain.lang`. `Log h` is an opaque O(log n) Merkle
+mountain range of at most 64 peak digests and has no `fold`
+(`test/check/record-fold-log.lang`). Record proof paths (`Inclusion h`
+and `Consistency h`) use `FreeMon (Digest h)` from the prelude in
+`domain/domain.lang`.
+
 ## How to replace the domain
 
 1. Write your families and definitions in `domain/domain.lang`. Keep the
-   names apart from the core names in `README.md`.
+   names apart from the core names in `docs/host/README.md` and `SPEC.md`
+   sections 5 and 6.
 2. Change the examples and the tests that use the prelude names and the
    IR test families: the kernel rows in `examples/`, `test/check/` and
    `test/eval/`, their lines in the `expect.txt` files, and
    `test/ir/spine.lang`, `test/ir/tree.lang`, `test/ir/block.lang` and
-   `test/ir/hop.lang`.
+   `test/ir/hop.lang`. Keep `FreeMon` if you keep `examples/record.lang`
+   and `examples/zk.lang`.
 3. Keep a family with two recursive fields for `test/ir/tree.lang`, or
    remove that file and its block in `test/gate.sh`.
 4. Run `make check` in the kit directory. The build makes `build/domain.c`

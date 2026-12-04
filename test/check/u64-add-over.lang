@@ -1,0 +1,2 @@
+-- REFUSE_TRAP (S4 U2b): U64 sum overflows 2^64 - 1.
+def x : U64 := u64Add 18446744073709551615 1 fits

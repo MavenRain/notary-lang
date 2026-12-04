@@ -86,13 +86,117 @@ typedef enum {
   /* notary S2 (Q-S2-6 (b), Q-S2-7 (a)): the no-overflow evidence. A value
      of AddFits a b is the fact that a + b is at most 2^64 - 1. MulFits a b
      is the same fact for a * b. natAdd and natMul take it as argument 3. */
-  OP_ADD_FITS,    /* AddFits a b: a type */
-  OP_MUL_FITS,    /* MulFits a b: a type */
+  OP_ADD_FITS,    /* AddFits T a b: a type (T is Nat, U32, or U64) */
+  OP_MUL_FITS,    /* MulFits T a b: a type */
   OP_FITS,        /* fits: the one closed value of each evidence type */
-  OP_ADD_FITS_OF, /* addFits a b: some fits, or none when a + b overflows */
-  OP_MUL_FITS_OF, /* mulFits a b: some fits, or none when a * b overflows */
-  OP_NAT_MUL      /* natMul a b w: a * b, with w : MulFits a b */
+  OP_ADD_FITS_OF, /* addFits T a b: some fits, or none when a + b overflows */
+  OP_MUL_FITS_OF, /* mulFits T a b: some fits, or none when a * b overflows */
+  OP_NAT_MUL,     /* natMul a b w: a * b, with w : MulFits Nat a b */
+  /* S4 U2b: Bool, U32, and U64 (VIS_GUEST core types and ops). */
+  OP_BOOL,
+  OP_TRUE,
+  OP_FALSE,
+  OP_BOOL_IF,
+  OP_BOOL_NOT,
+  OP_BOOL_AND,
+  OP_BOOL_OR,
+  OP_BOOL_XOR,
+  OP_BOOL_EQ,
+  OP_U32,
+  OP_U32_ADD,
+  OP_U32_MUL,
+  OP_U32_SUB,
+  OP_U32_DIV,
+  OP_U32_MOD,
+  OP_U32_EQ,
+  OP_U32_LE,
+  OP_U32_LT,
+  OP_U32_TO_U64,
+  OP_U64_TO_U32,
+  OP_U64,
+  OP_U64_ADD,
+  OP_U64_MUL,
+  OP_U64_SUB,
+  OP_U64_DIV,
+  OP_U64_MOD,
+  OP_U64_EQ,
+  OP_U64_LE,
+  OP_U64_LT,
+  OP_BYTES,         /* Bytes n: byte strings of length n, n <= BYTES_MAX */
+  OP_BYTES_VAL,     /* bytesVal n w0 .. w(k-1): canonical bytes, k = (n + 7) / 8 BE words */
+  OP_BYTES_ZERO,    /* bytesZero n */
+  OP_BYTES_EQ,      /* bytesEq n a b */
+  OP_BYTES_CONCAT,  /* bytesConcat m n w a b */
+  OP_BYTES_AT,      /* bytesAt n b i */
+  OP_SLICE_FITS,    /* SliceFits n start len: start + len <= n */
+  OP_SLICE_FITS_OF, /* sliceFits n start len */
+  OP_BYTES_SLICE,   /* bytesSlice n start len w b */
+  OP_FIN_TO_U64,    /* finToU64 n x */
+  OP_FIN_OF,        /* finOf n x */
+  OP_FIN_EQ,        /* finEq n a b */
+  OP_FIN_LT,        /* finLt n a b */
+  /* S4 U2d: FieldId (BN254, Goldilocks) and prime field F p. */
+  OP_FIELD_ID,
+  OP_FIELD_BN254,
+  OP_FIELD_GOLDILOCKS,
+  OP_F,
+  OP_F_VAL,
+  OP_F_ZERO,
+  OP_F_ONE,
+  OP_F_ADD,
+  OP_F_SUB,
+  OP_F_MUL,
+  OP_F_NEG,
+  OP_F_INV,
+  OP_F_EQ,
+  OP_F_FROM_U64,
+  OP_F_FROM_BYTES,
+  OP_F_TO_BYTES,
+  /* S4 U3: Record (SHA-256 and Poseidon2 O(log n) MMR, RFC 9162). */
+  OP_HASH_ID,
+  OP_HASH_SHA256,
+  OP_HASH_POSEIDON2,
+  OP_DIGEST,
+  OP_DIGEST_VAL,
+  OP_ROOT,
+  OP_ROOT_VAL,
+  OP_LOG,
+  OP_LOG_VAL,
+  OP_INCLUSION,
+  OP_INCLUSION_VAL,
+  OP_CONSISTENCY,
+  OP_CONSISTENCY_VAL,
+  OP_DIGEST_OF,
+  OP_DIGEST_BYTES,
+  OP_DIGEST_EQ,
+  OP_ROOT_OF,
+  OP_ROOT_BYTES,
+  OP_ROOT_EQ,
+  OP_HASH_LEAF,
+  OP_HASH_NODE,
+  OP_LOG_EMPTY,
+  OP_LOG_SIZE,
+  OP_LOG_APPEND,
+  OP_LOG_ROOT,
+  OP_VERIFY_INCLUSION,
+  OP_VERIFY_CONSISTENCY,
+  /* S4 U4: ZK check and eval (statement-bound Poseidon2 witness-hiding). */
+  OP_STMT,
+  OP_STMT_VAL,
+  OP_STMT_PUB,
+  OP_ZK_WITNESS,
+  OP_WITNESS_VAL,
+  OP_WITNESS_GET,
+  OP_PROOF,
+  OP_PROOF_VAL,
+  OP_PROOF_BYTES,
+  OP_PROOF_FROM_BYTES,
+  OP_PROOF_EQ,
+  OP_ZK_PROVE,
+  OP_ZK_VERIFY
 } Op;
+
+#define BYTES_MAX 4096u
 
 /* The instance of pure, map, bind and filter (formers F5 and F8). */
 typedef enum {
@@ -326,6 +430,8 @@ typedef struct {
   /* Each Glue that a true key reduced, newest first. transp at Glue reads
      them to get A, phi and sys at an end. */
   const struct GlueRec *glue_recs;
+  /* Lazily initialized Poseidon2 round constants in arena (S4 U3). */
+  void *p2;
 } Machine;
 
 /* One Glue that a true key reduced. OUT is the result, a fresh copy of the

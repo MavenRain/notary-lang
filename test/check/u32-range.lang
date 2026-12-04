@@ -1,0 +1,2 @@
+-- WORD_RANGE (S4 U2b): decimal literal above 2^32 - 1 for U32.
+def x : U32 := 4294967296

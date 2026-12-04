@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "base/field.h"
 #include "db/store.h"
 
 #define EX_HASH_BYTES 32u
@@ -89,8 +90,24 @@ static const char *const EX_WORDS[] = {
 
 /* The PLAIN ops whose Core args are the surface args. The others refuse. */
 static const char *const EX_PLAIN_OK[] = {
-  "Sum", "Unit", "unit", "either", "inl", "inr", "pair", "first", "second", "some",
-  "none", "option", "len", "witness", "payload", "pack", "elim", "transp"
+  "Sum", "Unit", "Prod", "Option", "unit", "either", "inl", "inr", "pair", "first", "second", "some",
+  "none", "option", "len", "witness", "payload", "pack", "elim", "transp",
+  "Bool", "true", "false", "boolIf", "boolNot", "boolAnd", "boolOr", "boolXor", "boolEq",
+  "U32", "U64", "AddFits", "MulFits", "fits", "addFits", "mulFits",
+  "NonZero", "nonZero", "nonZeroValue",
+  "u32Add", "u32Mul", "u32Sub", "u32Div", "u32Mod", "u32Eq", "u32Le", "u32Lt",
+  "u32ToU64", "u64ToU32",
+  "u64Add", "u64Mul", "u64Sub", "u64Div", "u64Mod", "u64Eq", "u64Le", "u64Lt",
+  "Fin", "finAdd", "finNeg", "finToU64", "finOf", "finEq", "finLt",
+  "Bytes", "bytesZero", "bytesEq", "bytesConcat", "bytesAt", "SliceFits", "sliceFits", "bytesSlice",
+  "FieldId", "BN254", "Goldilocks", "F", "fZero", "fOne", "fAdd", "fSub", "fMul", "fNeg", "fInv",
+  "fEq", "fFromU64", "fFromBytes", "fToBytes",
+  "HashId", "Sha256", "Poseidon2", "Digest", "Root", "Log", "Inclusion", "Consistency",
+  "digestOf", "digestBytes", "digestEq", "rootOf", "rootBytes", "rootEq",
+  "hashLeaf", "hashNode", "logEmpty", "logSize", "logAppend", "logRoot",
+  "mkInclusion", "mkConsistency", "verifyInclusion", "verifyConsistency",
+  "Stmt", "mkStmt", "stmtPub", "Witness", "mkWitness", "witnessVal",
+  "Proof", "proofBytes", "proofFromBytes", "proofEq", "zkProve", "zkVerify"
 };
 
 /* ---- decoder ---- */
@@ -384,7 +401,36 @@ static int ex_uses(const ExNode *n, uint64_t k) {
   return hit;
 }
 
+#define EX_BYTES_MAX 4096u /* BYTES_MAX in src/front/core.h */
+
+/* Slice U2c: the PLAIN op bytesVal is a literal (an atom when printed). */
+static int ex_is_bytes_val(const ExNode *n) {
+  return n->tag == EX_OP && n->sub == EX_OP_PLAIN && n->name != NULL && ex_same("bytesVal", n->name);
+}
+
+/* Slice U2d: the PLAIN op fVal is a literal (an atom when printed). */
+static int ex_is_f_val(const ExNode *n) {
+  return n->tag == EX_OP && n->sub == EX_OP_PLAIN && n->name != NULL && ex_same("fVal", n->name);
+}
+
+/* Slice U3: digestVal and rootVal are 32-byte hex literals (atoms when printed). */
+static int ex_is_digest_val(const ExNode *n) {
+  return n->tag == EX_OP && n->sub == EX_OP_PLAIN && n->name != NULL &&
+         (ex_same("digestVal", n->name) || ex_same("rootVal", n->name));
+}
+
+/* Slice U3: logVal with size 0 prints as logEmpty h; non-empty logVal refuses. */
+static int ex_is_log_val(const ExNode *n) {
+  return n->tag == EX_OP && n->sub == EX_OP_PLAIN && n->name != NULL && ex_same("logVal", n->name);
+}
+
+/* Slice U4: proofVal is a 32-byte hex literal (an atom when printed). */
+static int ex_is_proof_val(const ExNode *n) {
+  return n->tag == EX_OP && n->sub == EX_OP_PLAIN && n->name != NULL && ex_same("proofVal", n->name);
+}
+
 static int ex_level(const ExNode *n) {
+  if (ex_is_bytes_val(n) || ex_is_f_val(n) || ex_is_digest_val(n) || ex_is_proof_val(n)) return EX_LV_ATOM;
   switch (n->tag) {
     case EX_LAM:
     case EX_PLAM:
@@ -401,12 +447,16 @@ static int ex_level(const ExNode *n) {
   }
 }
 
-static int ex_print(ExPrinter *p, const ExNode *n, int need);
+static int ex_print_ctx(ExPrinter *p, const ExNode *n, int need, int infer);
+
+static int ex_print(ExPrinter *p, const ExNode *n, int need) {
+  return ex_print_ctx(p, n, need, 0);
+}
 
 /* A head must infer: a fun with no binder type does not (check.c:3023). */
 static int ex_head(ExPrinter *p, const ExNode *n, int need) {
   int bare = n != NULL && (n->tag == EX_LAM || n->tag == EX_PLAM) && n->a == NULL;
-  return bare ? ex_refuse(p, "fun with no binder type at a head") : ex_print(p, n, need);
+  return bare ? ex_refuse(p, "fun with no binder type at a head") : ex_print_ctx(p, n, need, 1);
 }
 
 /* `(NAME : A)`. */
@@ -414,12 +464,12 @@ static int ex_binder(ExPrinter *p, const char *name, const ExNode *a) {
   return ex_text(p, "(") && ex_text(p, name) && ex_text(p, " : ") && ex_print(p, a, EX_LV_TERM) && ex_text(p, ")");
 }
 
-static int ex_lam(ExPrinter *p, const ExNode *n) {
+static int ex_lam_ctx(ExPrinter *p, const ExNode *n, int infer) {
   const char *name = ex_fresh(p);
   int ok = name != NULL ? ex_text(p, "fun ") : ex_refuse(p, "no fresh binder name");
   ok = ok && (n->a == NULL ? ex_text(p, name) : ex_binder(p, name, n->a));
   ok = ok && ex_text(p, " => ") && ex_push(p, name);
-  return ex_pop(p, ok && ex_print(p, n->b, EX_LV_TERM));
+  return ex_pop(p, ok && ex_print_ctx(p, n->b, EX_LV_TERM, infer));
 }
 
 static int ex_pi(ExPrinter *p, const ExNode *n) {
@@ -490,10 +540,171 @@ static int ex_op_word(ExPrinter *p, const ExNode *n) {
   }
 }
 
-static int ex_op_print(ExPrinter *p, const ExNode *n) {
+/* Emits `((fun (x : TY [ARG]) => x) ` so a hex literal in infer mode has a
+   type hint and beta-reduces back to the same value in normalized types. */
+static int ex_ascribe_open(ExPrinter *p, const char *ty, const char *arg) {
+  const char *name = ex_fresh(p);
+  int ok = name != NULL ? ex_text(p, "((fun (") : ex_refuse(p, "no fresh binder name");
+  ok = ok && ex_text(p, name) && ex_text(p, " : ") && ex_text(p, ty);
+  if (arg != NULL) ok = ok && ex_text(p, " ") && ex_text(p, arg);
+  return ok && ex_text(p, ") => ") && ex_text(p, name) && ex_text(p, ") ");
+}
+
+/* Slice U2c: a canonical bytesVal [len, w0, ..., w(k-1)] prints as
+   bytesEmpty or 0x and 2 * len lowercase hex digits. A value that is not
+   canonical (argc, len, tail bits) refuses. */
+static int ex_bytes_val(ExPrinter *p, const ExNode *n, int infer) {
+  static const char eb_hex[] = "0123456789abcdef";
+  char eb_two[3];
+  uint64_t len;
+  uint64_t i;
+  uint32_t j;
+  int ok = n->argc >= 1u && n->args[0] != NULL && n->args[0]->tag == EX_NAT && n->args[0]->num <= EX_BYTES_MAX;
+  len = ok ? n->args[0]->num : 0u;
+  ok = ok && n->argc == 1u + (uint32_t)((len + 7u) / 8u);
+  for (j = 1u; j < n->argc && ok; j++) ok = n->args[j] != NULL && n->args[j]->tag == EX_NAT;
+  ok = ok && (len % 8u == 0u || (n->args[n->argc - 1u]->num & (UINT64_MAX >> (8u * (len % 8u)))) == 0u);
+  if (!ok) return ex_refuse_op(p, "bytes literal", n->name);
+  if (len == 0u) return ex_text(p, "bytesEmpty");
+  if (infer) {
+    char len_buf[32];
+    snprintf(len_buf, sizeof len_buf, "%llu", (unsigned long long)len);
+    ok = ex_ascribe_open(p, "Bytes", len_buf);
+  }
+  ok = ok && ex_text(p, "0x");
+  eb_two[2] = '\0';
+  for (i = 0; i < len && ok; i++) {
+    uint64_t byte = (n->args[1u + i / 8u]->num >> (56u - 8u * (i % 8u))) & 0xffu;
+    eb_two[0] = eb_hex[byte >> 4];
+    eb_two[1] = eb_hex[byte & 0xfu];
+    ok = ex_text(p, eb_two);
+  }
+  if (infer) ok = ok && ex_text(p, ")");
+  return ok;
+}
+
+/* Slice U2d: a canonical fVal [p, w0, w1, w2, w3] prints as 0x and minimal
+   lowercase hex digits. A value that is not canonical refuses. */
+static int ex_f_val(ExPrinter *p, const ExNode *n, int infer) {
+  const ExNode *tag;
+  uint64_t w[4];
+  uint32_t j;
+  int ok = n->argc == 5u && n->args[0] != NULL && n->args[0]->tag == EX_OP && n->args[0]->sub == EX_OP_PLAIN &&
+           n->args[0]->argc == 0u && n->args[0]->name != NULL;
+  for (j = 1u; j < 5u && ok; j++) ok = n->args[j] != NULL && n->args[j]->tag == EX_NAT;
+  if (!ok) return ex_refuse_op(p, "field literal", n->name);
+  tag = n->args[0];
+  for (j = 0; j < 4u; j++) w[j] = n->args[1u + j]->num;
+  if (ex_same("BN254", tag->name)) {
+    Fe fe;
+    char ef_buf[67];
+    if (!fr_from_u64x4(&fe, w)) return ex_refuse_op(p, "field literal", n->name);
+    fr_to_hex(ef_buf, &fe);
+    if (infer) return ex_ascribe_open(p, "F", "BN254") && ex_text(p, ef_buf) && ex_text(p, ")");
+    return ex_text(p, ef_buf);
+  }
+  if (ex_same("Goldilocks", tag->name)) {
+    char ef_buf[19];
+    if (w[0] >= FG_MODULUS || w[1] != 0u || w[2] != 0u || w[3] != 0u)
+      return ex_refuse_op(p, "field literal", n->name);
+    fg_to_hex(ef_buf, w[0]);
+    if (infer) return ex_ascribe_open(p, "F", "Goldilocks") && ex_text(p, ef_buf) && ex_text(p, ")");
+    return ex_text(p, ef_buf);
+  }
+  return ex_refuse_op(p, "field literal", n->name);
+}
+
+/* Slice U3: a canonical digestVal or rootVal [h, w0..w3] prints as 0x and 64
+   lowercase hex digits. A non-canonical value refuses. */
+static int ex_digest_val(ExPrinter *p, const ExNode *n, int infer) {
+  static const char ed_hex[] = "0123456789abcdef";
+  char ed_two[3];
   uint32_t i;
-  int ok = ex_op_word(p, n);
-  for (i = 0; i < n->argc && ok; i++) ok = ex_text(p, " ") && ex_print(p, n->args[i], EX_LV_ATOM);
+  uint32_t j;
+  int ok = n->argc == 5u && n->args[0] != NULL && n->args[0]->tag == EX_OP && n->args[0]->sub == EX_OP_PLAIN &&
+           n->args[0]->argc == 0u && n->args[0]->name != NULL &&
+           (ex_same("Sha256", n->args[0]->name) || ex_same("Poseidon2", n->args[0]->name));
+  for (j = 1u; j < 5u && ok; j++) ok = n->args[j] != NULL && n->args[j]->tag == EX_NAT;
+  if (!ok) return ex_refuse_op(p, "digest literal", n->name);
+  if (infer) ok = ex_ascribe_open(p, ex_same("rootVal", n->name) ? "Root" : "Digest", n->args[0]->name);
+  ok = ok && ex_text(p, "0x");
+  ed_two[2] = '\0';
+  for (i = 0; i < 4u && ok; i++) {
+    uint64_t w = n->args[1u + i]->num;
+    for (j = 0; j < 8u && ok; j++) {
+      uint64_t byte = (w >> (56u - 8u * j)) & 0xffu;
+      ed_two[0] = ed_hex[byte >> 4];
+      ed_two[1] = ed_hex[byte & 0xfu];
+      ok = ex_text(p, ed_two);
+    }
+  }
+  if (infer) ok = ok && ex_text(p, ")");
+  return ok;
+}
+
+/* Slice U3: empty logVal [h, 0] prints as logEmpty h; non-empty refuses. */
+static int ex_log_val(ExPrinter *p, const ExNode *n) {
+  int ok = n->argc == 2u && n->args[0] != NULL && n->args[0]->tag == EX_OP && n->args[0]->sub == EX_OP_PLAIN &&
+           n->args[0]->argc == 0u && n->args[0]->name != NULL &&
+           (ex_same("Sha256", n->args[0]->name) || ex_same("Poseidon2", n->args[0]->name)) &&
+           n->args[1] != NULL && n->args[1]->tag == EX_NAT && n->args[1]->num == 0u;
+  if (!ok) return ex_refuse_op(p, "log literal", n->name);
+  return ex_text(p, "logEmpty ") && ex_text(p, n->args[0]->name);
+}
+
+/* Slice U4: a canonical proofVal [w0..w3] prints as 0x and 64 lowercase hex digits. */
+static int ex_proof_val(ExPrinter *p, const ExNode *n, int infer) {
+  static const char ep_hex[] = "0123456789abcdef";
+  char ep_two[3];
+  uint32_t i;
+  uint32_t j;
+  int ok = n->argc == 4u;
+  for (j = 0u; j < 4u && ok; j++) ok = n->args[j] != NULL && n->args[j]->tag == EX_NAT;
+  if (!ok) return ex_refuse_op(p, "proof literal", n->name);
+  if (infer) ok = ex_ascribe_open(p, "Proof", NULL);
+  ok = ok && ex_text(p, "0x");
+  ep_two[2] = '\0';
+  for (i = 0; i < 4u && ok; i++) {
+    uint64_t w = n->args[i]->num;
+    for (j = 0; j < 8u && ok; j++) {
+      uint64_t byte = (w >> (56u - 8u * j)) & 0xffu;
+      ep_two[0] = ep_hex[byte >> 4];
+      ep_two[1] = ep_hex[byte & 0xfu];
+      ok = ex_text(p, ep_two);
+    }
+  }
+  if (infer) ok = ok && ex_text(p, ")");
+  return ok;
+}
+
+static int ex_arg_infer(const ExNode *n, uint32_t idx, int infer) {
+  if (n->sub != EX_OP_PLAIN || n->name == NULL) return 0;
+  if (idx == 0u && (ex_same("first", n->name) || ex_same("second", n->name) ||
+                    ex_same("witness", n->name) || ex_same("payload", n->name)))
+    return 1;
+  if (idx == 2u && (ex_same("option", n->name) || ex_same("either", n->name)))
+    return 1;
+  if ((idx == 1u || idx == 2u) && (ex_same("boolIf", n->name) || ex_same("flagIf", n->name)))
+    return infer;
+  if ((idx == 0u || idx == 1u) && (ex_same("option", n->name) || ex_same("either", n->name)))
+    return infer;
+  if (ex_same("pair", n->name) || ex_same("some", n->name) || ex_same("inl", n->name) ||
+      ex_same("inr", n->name) || ex_same("pack", n->name) || ex_same("nonZero", n->name) ||
+      ex_same("nonZeroValue", n->name))
+    return infer;
+  return 0;
+}
+
+static int ex_op_print(ExPrinter *p, const ExNode *n, int infer) {
+  uint32_t i;
+  int ok;
+  if (ex_is_bytes_val(n)) return ex_bytes_val(p, n, infer);
+  if (ex_is_f_val(n)) return ex_f_val(p, n, infer);
+  if (ex_is_digest_val(n)) return ex_digest_val(p, n, infer);
+  if (ex_is_log_val(n)) return ex_log_val(p, n);
+  if (ex_is_proof_val(n)) return ex_proof_val(p, n, infer);
+  ok = ex_op_word(p, n);
+  for (i = 0; i < n->argc && ok; i++) ok = ex_text(p, " ") && ex_print_ctx(p, n->args[i], EX_LV_ATOM, ex_arg_infer(n, i, infer));
   return ok;
 }
 
@@ -507,25 +718,31 @@ static int ex_def_ref(ExPrinter *p, const unsigned char *hash) {
   return name == NULL ? ex_refuse(p, "ref to a def with no name") : ex_text(p, name);
 }
 
+static int ex_nat(ExPrinter *p, uint64_t val) {
+  char text[32];
+  snprintf(text, sizeof text, "%llu", (unsigned long long)val);
+  return ex_text(p, text);
+}
+
 static int ex_univ(ExPrinter *p, uint64_t level) {
   char text[32];
   snprintf(text, sizeof text, "Type %llu", (unsigned long long)level);
   return ex_text(p, text);
 }
 
-static int ex_shape(ExPrinter *p, const ExNode *n) {
+static int ex_shape(ExPrinter *p, const ExNode *n, int infer) {
   switch (n->tag) {
     case EX_VAR: return ex_var(p, n->num);
     case EX_DEF: return ex_def_ref(p, n->hash);
     case EX_ITEM: return ex_text(p, n->name);
-    case EX_NAT: return ex_refuse(p, "Nat literal");
+    case EX_NAT: return ex_nat(p, n->num);
     case EX_UNIV: return ex_univ(p, n->num);
     case EX_LAM:
-    case EX_PLAM: return ex_lam(p, n);
+    case EX_PLAM: return ex_lam_ctx(p, n, infer);
     case EX_PI: return ex_pi(p, n);
     case EX_SIGMA: return ex_sigma(p, n);
     case EX_APP: return ex_head(p, n->a, EX_LV_APP) && ex_text(p, " ") && ex_print(p, n->b, EX_LV_ATOM);
-    case EX_OP: return ex_op_print(p, n);
+    case EX_OP: return ex_op_print(p, n, infer);
     case EX_PAPP: return ex_head(p, n->a, EX_LV_PAPP) && ex_text(p, " @ ") && ex_print(p, n->b, EX_LV_APP);
     case EX_PATHP: return ex_pathp(p, n);
     case EX_IZERO: return ex_text(p, "i0");
@@ -537,15 +754,65 @@ static int ex_shape(ExPrinter *p, const ExNode *n) {
   }
 }
 
-static int ex_print(ExPrinter *p, const ExNode *n, int need) {
+static int ex_print_ctx(ExPrinter *p, const ExNode *n, int need, int infer) {
   int wrap = 0;
   int ok = 0;
   if (n == NULL) return ex_refuse(p, "absent child");
   wrap = ex_level(n) < need;
   ex_put(p->out, wrap ? "(" : "");
-  ok = ex_shape(p, n);
+  ok = ex_shape(p, n, infer);
   ex_put(p->out, wrap ? ")" : "");
   return ok;
+}
+
+static int ex_node_eq_shift(const ExNode *a, const ExNode *b, uint64_t depth, uint64_t shift) {
+  uint32_t i;
+  uint64_t bdepth;
+  if (a == NULL && b == NULL) return 1;
+  if (a == NULL || b == NULL || a->tag != b->tag || a->argc != b->argc) return 0;
+  switch (a->tag) {
+    case EX_VAR:
+      return a->num == (b->num >= depth ? b->num + shift : b->num);
+    case EX_DEF:
+      return a->hash != NULL && b->hash != NULL && memcmp(a->hash, b->hash, EX_HASH_BYTES) == 0;
+    case EX_ITEM:
+      return ex_same(a->name, b->name);
+    case EX_NAT:
+    case EX_UNIV:
+      return a->num == b->num;
+    case EX_OP:
+      if (a->sub != b->sub || a->carrier != b->carrier || a->num != b->num || !ex_same(a->name, b->name))
+        return 0;
+      break;
+    default:
+      break;
+  }
+  bdepth = (a->tag == EX_LAM || a->tag == EX_PI || a->tag == EX_SIGMA || a->tag == EX_PLAM || a->tag == EX_PATHP) ? depth + 1u : depth;
+  if (!ex_node_eq_shift(a->a, b->a, depth, shift) || !ex_node_eq_shift(a->b, b->b, bdepth, shift))
+    return 0;
+  for (i = 0; i < a->argc; i++) {
+    if (!ex_node_eq_shift(a->args[i], b->args[i], depth, shift))
+      return 0;
+  }
+  return 1;
+}
+
+/* Prints a definition term using its stored type so constant refl bodies
+   print as `refl` and keep identical term hashes after export -> add. */
+static int ex_print_typed_term(ExPrinter *p, const ExNode *term, const ExNode *ty) {
+  if (term != NULL && ty != NULL && term->tag == EX_LAM && ty->tag == EX_PI) {
+    const char *name = ex_fresh(p);
+    int ok = name != NULL ? ex_text(p, "fun ") : ex_refuse(p, "no fresh binder name");
+    ok = ok && (term->a == NULL ? ex_text(p, name) : ex_binder(p, name, term->a));
+    ok = ok && ex_text(p, " => ") && ex_push(p, name);
+    return ex_pop(p, ok && ex_print_typed_term(p, term->b, ty->b));
+  }
+  if (term != NULL && ty != NULL && term->tag == EX_PLAM && term->a == NULL && !ex_uses(term->b, 0) &&
+      ty->tag == EX_PATHP && ty->a == NULL && ty->argc == 2u && !ex_uses(ty->b, 0) &&
+      ex_node_eq_shift(term->b, ty->args[0], 0u, 1u) && ex_node_eq_shift(ty->args[0], ty->args[1], 0u, 0u)) {
+    return ex_text(p, "refl");
+  }
+  return ex_print(p, term, EX_LV_TERM);
 }
 
 static uint32_t ex_count(const ExNode *n) {
@@ -565,7 +832,7 @@ static int ex_def_line(ExPrinter *p, const ExDef *d, const char *name) {
   p->binders = arena_alloc(p->arena, sizeof *p->binders * (size_t)p->binder_cap);
   if (p->binders == NULL) return ex_refuse(p, "no memory");
   return ex_text(p, "def ") && ex_text(p, name) && ex_text(p, " : ") && ex_print(p, d->type, EX_LV_TERM)
-      && ex_text(p, " := ") && ex_print(p, d->term, EX_LV_TERM) && ex_text(p, "\n");
+      && ex_text(p, " := ") && ex_print_typed_term(p, d->term, d->type) && ex_text(p, "\n");
 }
 
 /* ---- db rows and the driver ---- */
@@ -704,7 +971,7 @@ static int ex_ready(const ExNode *n, const ExDef *defs, uint32_t count) {
 static uint32_t ex_next(const ExDef *defs, uint32_t count) {
   uint32_t j;
   for (j = 0; j < count; j++) {
-    if (!defs[j].emitted && ex_ready(defs[j].term, defs, count)) return j;
+    if (!defs[j].emitted && ex_ready(defs[j].term, defs, count) && ex_ready(defs[j].type, defs, count)) return j;
   }
   return count;
 }

@@ -157,6 +157,13 @@ and `query`. Item 8 (`foreign_keys 0`) stays the S1 probe baseline:
 `langc` sets `PRAGMA foreign_keys = ON` on each open. The text below stays
 the S1 record.
 
+Status 2026-12-03 (S4): O15 is ruled for S4 (Q-S4-1 to Q-S4-6). S4 adds
+the base signature (Words, Field, Record, ZK) as core types in C with
+check and eval (`src/base/`). `F BN254` is a core type in C, not a `Nat`
+(section 4). The RFC 9162 SHA-256 golden vectors pass in
+eval, and the 14 S4 mutants are killed (14 of 14). The S1 probe baseline
+stays as recorded below.
+
 1. A program is one file, and the driver takes one path (section 2). From
    S3 the unit is the codebase database (`docs/PLAN.md` section 3); `langc
    add FILE` keeps the one-file input form.

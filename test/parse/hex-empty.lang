@@ -1,0 +1,2 @@
+-- LEX_CHAR (S4 U2b): 0x with no hex digits.
+def x : U32 := 0x

@@ -1,0 +1,2 @@
+-- BYTES_RANGE (S4 U2c): Bytes length exceeds BYTES_MAX (4096).
+def b : Bytes 4097 := bytesZero 4097

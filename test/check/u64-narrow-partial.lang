@@ -1,0 +1,2 @@
+-- REFUSE_PARTIAL (S4 U2b): u64ToU32 returns Option U32, not U32.
+def f : U64 -> U32 := fun (x : U64) => u64ToU32 x

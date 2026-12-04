@@ -1,0 +1,2 @@
+-- REFUSE_TRAP (S4 U2b): fits cannot discharge an open U32 operand.
+def f : U32 -> U32 := fun (x : U32) => u32Add x 1 fits

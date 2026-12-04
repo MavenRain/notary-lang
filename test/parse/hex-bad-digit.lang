@@ -1,0 +1,2 @@
+-- LEX_CHAR (S4 U2b): non-hex letter in hex literal.
+def x : U32 := 0x1g

@@ -65,6 +65,7 @@ const char *tok_kind_name(TokKind kind) {
     case TOK_KW_COFAMILY: return "'cofamily'";
     case TOK_KW_SEALED: return "'sealed'";
     case TOK_KW_LAW: return "'law'";
+    case TOK_HEX: return "a hex literal";
   }
   return "a token";
 }
@@ -137,7 +138,35 @@ static int lex_ident(Lexer *lx) {
   return 1;
 }
 
+static int is_hex_lower(char c) {
+  return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+}
+
+static int lex_hex(Lexer *lx) {
+  size_t start = lx->pos;
+  int line = lx->line;
+  int col = lx->col;
+  size_t digits = 0;
+  advance(lx, 2);
+  while (is_hex_lower(peek(lx, 0))) {
+    digits++;
+    advance(lx, 1);
+  }
+  if (digits == 0) {
+    return diag_fail(lx->diag, "LEX_CHAR", NULL, "%s:%d:%d: a hex literal needs at least one lowercase hex digit after 0x", lx->source, line, col);
+  }
+  if (is_ident_char(peek(lx, 0))) {
+    return diag_fail(lx->diag, "LEX_CHAR", NULL, "%s:%d:%d: invalid character in a hex literal", lx->source, lx->line, lx->col);
+  }
+  if (digits > HEX_MAX_DIGITS) {
+    return diag_fail(lx->diag, "LEX_HEX_RANGE", NULL, "%s:%d:%d: a hex literal has more than %u digits", lx->source, line, col, (unsigned)HEX_MAX_DIGITS);
+  }
+  push(lx, TOK_HEX, start, line, col);
+  return 1;
+}
+
 static int lex_nat(Lexer *lx) {
+  if (peek(lx, 0) == '0' && peek(lx, 1) == 'x') return lex_hex(lx);
   size_t start = lx->pos;
   int line = lx->line;
   int col = lx->col;

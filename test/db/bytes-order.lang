@@ -1,0 +1,5 @@
+-- S4 U2c gate row (16): export round-trip with Bytes, SliceFits, and Fin.
+def zlen : U64 := 4
+def alpha : Bytes zlen := bytesConcat 2 2 fits 0xdead 0xbeef
+def beta : (x : Bytes zlen) -> Bytes 2 := fun (x : Bytes zlen) => bytesSlice zlen 1 2 fits x
+def gamma : Option (Fin zlen) := finOf zlen 2

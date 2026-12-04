@@ -1,0 +1,2 @@
+-- REFUSE_PARTIAL (S4 U2b): u64Mod refuses hex 0x0 divisor.
+def x : U64 := u64Mod 7 0x0

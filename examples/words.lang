@@ -1,0 +1,74 @@
+-- S4 U2b guest words: Bool, U32, U64, hex literals, polymorphic fits and NonZero.
+
+-- Bool operations and bidirectional boolIf.
+def bAndFT : Bool := boolAnd true false
+def bOrFT : Bool := boolOr false true
+def bXorTT : Bool := boolXor true true
+def bIfT : U32 := boolIf true 42 99
+def bNotLaw : Path Bool (boolNot true) false := refl
+def bNotFalse : Path Bool (boolNot false) true := refl
+def bEqTT : Path Bool (boolEq true true) true := refl
+def bEqTF : Path Bool (boolEq true false) false := refl
+def bXorTF : Path Bool (boolXor true false) true := refl
+def bIfF : Path U32 (boolIf false 0x2a 0x63) 99 := refl
+
+-- U32 operations, hex literals, polymorphic AddFits/MulFits/NonZero.
+def max32 : U32 := 0xffffffff
+def u32AddMax : U32 := u32Add 4294967294 1 fits
+def u32SubSat : U32 := u32Sub 3 5
+def u32Div7 : U32 := u32Div 7 2
+def u32Mod7 : U32 := u32Mod 7 2
+def u32AddOptOver : Option U32 := bind (addFits max32 1) (fun (w : AddFits max32 1) => some (u32Add max32 1 w))
+def u32MulEdge : Path U32 (u32Mul 65535 65537 fits) 4294967295 := refl
+def u32SubExact : Path U32 (u32Sub 10 3) 7 := refl
+def u32EqT : Path Bool (u32Eq 0x2a 42) true := refl
+def u32LeEdge : Path Bool (u32Le 42 42) true := refl
+def u32LtEdge : Path Bool (u32Lt 42 42) false := refl
+def u32LtT : Path Bool (u32Lt 41 42) true := refl
+def u32Wide : Path U64 (u32ToU64 max32) 4294967295 := refl
+def u32ExplicitFits : Path (Option (AddFits U32 4294967294 1)) (addFits U32 4294967294 1) (some fits) := refl
+def u32ExplicitOver : Path (Option (MulFits U32 65536 65536)) (mulFits U32 65536 65536) none := refl
+def seven32 : U32 := 0x07
+def u32NzZero : Path (Option (NonZero U32)) (nonZero 0) none := refl
+def u32NzVal : Path U32 (option 0 (fun (d : NonZero U32) => nonZeroValue d) (nonZero seven32)) 7 := refl
+
+-- U64 operations, widening/narrowing, and checked arithmetic.
+def max64 : U64 := 0xffffffffffffffff
+def u64AddMax : U64 := u64Add 0xfffffffffffffffe 1 fits
+def u64NarrowOk : Option U32 := u64ToU32 4294967295
+def u64NarrowOver : Option U32 := u64ToU32 4294967296
+def u64MulEdge : Path U64 (u64Mul 4294967295 4294967297 fits) 18446744073709551615 := refl
+def u64SubSat : Path U64 (u64Sub 2 9) 0 := refl
+def u64SubExact : Path U64 (u64Sub 100 58) 42 := refl
+def u64DivLaw : Path U64 (u64Div 100 7) 14 := refl
+def u64ModLaw : Path U64 (u64Mod 100 7) 2 := refl
+def u64EqT : Path Bool (u64Eq max64 18446744073709551615) true := refl
+def u64LeF : Path Bool (u64Le 5 4) false := refl
+def u64LtT : Path Bool (u64Lt 4 5) true := refl
+def u64AddOverOpt : Path (Option (AddFits max64 1)) (addFits max64 1) none := refl
+def fortyTwo64 : U64 := 0x2a
+def u64NzVal : Path U64 (option 0 (fun (d : NonZero U64) => nonZeroValue d) (nonZero fortyTwo64)) 42 := refl
+
+-- S4 U2c guest Bytes, SliceFits, and Fin operations.
+def bEmpty : Bytes 0 := bytesEmpty
+def bZero4 : Bytes 4 := bytesZero 4
+def bConcat : Bytes 4 := bytesConcat 2 2 fits 0xdead 0xbeef
+def bAt2 : U32 := bytesAt 4 0xdeadbeef 2
+def bSliceMid : Bytes 2 := bytesSlice 4 1 2 fits 0xdeadbeef
+def bSliceEmpty : Bytes 0 := bytesSlice 4 4 0 fits 0xdeadbeef
+def bEqTrue : Bool := bytesEq 4 (bytesConcat 2 2 fits 0xdead 0xbeef) 0xdeadbeef
+def bSliceOptOob : Option (SliceFits 4 3 2) := sliceFits 4 3 2
+def gFinAdd : Fin 11 := finAdd 11 9 3
+def gFinNeg : Fin 3 := finNeg 3 1
+def gFinToU64 : U64 := finToU64 5 3
+def gFinOfOk : Option (Fin 5) := finOf 5 2
+def gFinOfOob : Option (Fin 5) := finOf 5 5
+def gFinLt : Bool := finLt 5 2 4
+def bEmptyZero : Path (Bytes 0) bytesEmpty (bytesZero 0) := refl
+def gFinEqT : Path Bool (finEq 5 2 2) true := refl
+def gFinEqF : Path Bool (finEq 5 2 3) false := refl
+def gFinAllNeg : (x : Fin 3) -> Path (Fin 3) (finAdd 3 x (finNeg 3 x)) 0 := fun (x : Fin 3) => refl
+def gEtaFits : (a : U64) -> (b : U64) -> Type 0 := AddFits U64
+def gEtaFitsOf : (b : U64) -> Option (AddFits U64 1 b) := addFits U64 1
+def gTranspBytesConst : Path (Bytes 1) (transp (fun (i : I) => Bytes 1) i0 0xaa) 0xaa := refl
+def gTranspBytesVary : (p : Path U64 1 2) -> Path U32 (bytesAt 2 (transp (fun (i : I) => Bytes (p @ i)) i0 0xaa) 1) (bytesAt 2 (transp (fun (i : I) => Bytes (p @ i)) i0 0xaa) 1) := fun (p : Path U64 1 2) => refl

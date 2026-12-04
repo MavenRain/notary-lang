@@ -1,0 +1,72 @@
+-- S4 U4 guest ZK: Stmt, Witness, Proof, zkProve, zkVerify (statement-bound Poseidon2 witness-hiding).
+
+-- BN254 relation: w^2 = pub (w = 3 and w = -3 give identical proofs).
+def bnRel : F BN254 -> F BN254 -> Type 0 :=
+  fun (p : F BN254) => fun (w : F BN254) => Path (F BN254) (fMul BN254 w w) p
+def bnAltRel : F BN254 -> F BN254 -> Type 0 :=
+  fun (p : F BN254) => fun (w : F BN254) => Path (F BN254) (fAdd BN254 w w) p
+
+def bnStmt9 : Stmt (F BN254) := mkStmt (F BN254) 9
+def bnStmt10 : Stmt (F BN254) := mkStmt (F BN254) 10
+def bnWitPos : Witness (F BN254) := mkWitness (F BN254) 3
+def bnWitNeg : Witness (F BN254) := mkWitness (F BN254) (fNeg BN254 3)
+
+def bnProofPos : Proof := zkProve (F BN254) (F BN254) bnRel bnStmt9 bnWitPos refl
+def bnProofNeg : Proof := zkProve (F BN254) (F BN254) bnRel bnStmt9 bnWitNeg refl
+def bnForged : Proof := proofFromBytes (bytesZero 32)
+def bnHexLit : Proof := 0x0000000000000000000000000000000000000000000000000000000000000001
+
+def bnVerifyOk : Bool := zkVerify (F BN254) (F BN254) bnRel bnStmt9 bnProofPos
+def bnVerifyNegOk : Bool := zkVerify (F BN254) (F BN254) bnRel bnStmt9 bnProofNeg
+def bnVerifyWrongPub : Bool := zkVerify (F BN254) (F BN254) bnRel bnStmt10 bnProofPos
+def bnVerifyWrongRel : Bool := zkVerify (F BN254) (F BN254) bnAltRel bnStmt9 bnProofPos
+def bnVerifyForged : Bool := zkVerify (F BN254) (F BN254) bnRel bnStmt9 bnForged
+def bnVerifyHexForged : Bool := zkVerify (F BN254) (F BN254) bnRel bnStmt9 bnHexLit
+def bnHidingEq : Bool := proofEq bnProofPos bnProofNeg
+def bnHidingBytes : Bool := bytesEq 32 (proofBytes bnProofPos) (proofBytes bnProofNeg)
+def bnRoundtripEq : Bool := proofEq (proofFromBytes (proofBytes bnProofPos)) bnProofPos
+def bnPubLaw : Path (F BN254) (stmtPub (F BN254) bnStmt9) 9 := refl
+def bnWitLaw : Path (F BN254) (witnessVal (F BN254) bnWitPos) 3 := refl
+def bnHidingLaw : Path Bool (proofEq bnProofPos bnProofNeg) true := refl
+
+-- Goldilocks relation: w * 2 = pub (w = 21, pub = 42).
+def glRel : F Goldilocks -> F Goldilocks -> Type 0 :=
+  fun (p : F Goldilocks) => fun (w : F Goldilocks) => Path (F Goldilocks) (fMul Goldilocks w 2) p
+def glStmt42 : Stmt (F Goldilocks) := mkStmt (F Goldilocks) 42
+def glStmt43 : Stmt (F Goldilocks) := mkStmt (F Goldilocks) 43
+def glWit21 : Witness (F Goldilocks) := mkWitness (F Goldilocks) 21
+def glProof : Proof := zkProve (F Goldilocks) (F Goldilocks) glRel glStmt42 glWit21 refl
+def glVerifyOk : Bool := zkVerify (F Goldilocks) (F Goldilocks) glRel glStmt42 glProof
+def glVerifyWrongPub : Bool := zkVerify (F Goldilocks) (F Goldilocks) glRel glStmt43 glProof
+def glVerifyForged : Bool := zkVerify (F Goldilocks) (F Goldilocks) glRel glStmt42 bnForged
+
+-- Record inclusion statement (RFC 9162 leaf5 in shaRoot8 from examples/record.lang).
+def recLeaf5 : Bytes 4 := 0x40414243
+def recRoot8 : Root Sha256 := 0x5dc9da79a70659a9ad559cb701ded9a2ab9d823aad2f4960cfe370eff4604328
+def recWrongRoot : Root Sha256 := 0x6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d
+def recPath5_8 : FreeMon (Digest Sha256) :=
+  fmCons (Digest Sha256) 0xbc1a0643b12e4d2d7c77918f44e0f4f79a838b6cf9ec5b5c283e1f4d88599e6b
+    (fmCons (Digest Sha256) 0xca854ea128ed050b41b35ffc1b87b8eb2bde461e9e3b5596ece6b9d5975a0ae0
+      (fmEta (Digest Sha256) 0xd37ee418976dd95753c1c73862b9398fa2a2cf9b4ff0fdfe8b30cd95209614b7))
+
+def recIncRel : Root Sha256 -> Inclusion Sha256 -> Type 0 :=
+  fun (r : Root Sha256) => fun (w : Inclusion Sha256) =>
+    Path Bool (verifyInclusion Sha256 r w 4 recLeaf5) true
+def recStmt : Stmt (Root Sha256) := mkStmt (Root Sha256) recRoot8
+def recStmtBad : Stmt (Root Sha256) := mkStmt (Root Sha256) recWrongRoot
+def recWit : Witness (Inclusion Sha256) := mkWitness (Inclusion Sha256) (mkInclusion Sha256 5 8 recPath5_8)
+def recProof : Proof := zkProve (Root Sha256) (Inclusion Sha256) recIncRel recStmt recWit refl
+def recVerifyOk : Bool := zkVerify (Root Sha256) (Inclusion Sha256) recIncRel recStmt recProof
+def recVerifyWrongRoot : Bool := zkVerify (Root Sha256) (Inclusion Sha256) recIncRel recStmtBad recProof
+def recVerifyForged : Bool := zkVerify (Root Sha256) (Inclusion Sha256) recIncRel recStmt bnForged
+
+-- Eta-equivalent relations produce identical proof digests.
+def etaRel1 : Prod Unit Unit -> Unit -> Type 0 :=
+  fun (p : Prod Unit Unit) => fun (_ : Unit) => Path (Prod Unit Unit) p p
+def etaRel2 : Prod Unit Unit -> Unit -> Type 0 :=
+  fun (p : Prod Unit Unit) => fun (_ : Unit) => Path (Prod Unit Unit) (pair (first p) (second p)) p
+def etaProof : Proof :=
+  zkProve (Prod Unit Unit) Unit etaRel1 (mkStmt (Prod Unit Unit) (pair unit unit)) (mkWitness Unit unit) refl
+def etaVerifyOk : Bool :=
+  zkVerify (Prod Unit Unit) Unit etaRel2 (mkStmt (Prod Unit Unit) (pair unit unit)) etaProof
+def etaVerifyLaw : Path Bool etaVerifyOk true := refl

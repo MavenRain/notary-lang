@@ -1,0 +1,2 @@
+-- REFUSE_PARTIAL (S4 U2d): fInv on Goldilocks refuses 0x0 via NonZero (F Goldilocks).
+def x : F Goldilocks := fInv Goldilocks 0x0

@@ -1,0 +1,2 @@
+-- TYPE_MISMATCH (S4 U2d): cannot mix F BN254 and F Goldilocks operands.
+def x : F BN254 := fAdd BN254 (fOne BN254) (fOne Goldilocks)

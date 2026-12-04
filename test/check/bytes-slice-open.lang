@@ -1,0 +1,2 @@
+-- REFUSE_TRAP (S4 U2c): fits cannot discharge an open SliceFits start offset.
+def f : (s : U64) -> Bytes 1 := fun (s : U64) => bytesSlice 4 s 1 fits 0xdeadbeef

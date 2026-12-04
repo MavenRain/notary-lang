@@ -1,0 +1,2 @@
+-- LEX_CHAR (S4 U2b): uppercase hex digits are refused.
+def x : U32 := 0xAB

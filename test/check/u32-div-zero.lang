@@ -1,0 +1,2 @@
+-- REFUSE_PARTIAL (S4 U2b): u32Div refuses literal 0 divisor.
+def x : U32 := u32Div 7 0

@@ -1,7 +1,11 @@
 /* The evaluator, the conversion test, quote and the printer (see
    front/core.h). SHARED by the tcc kits. */
+#include "base/field.h"
+#include "base/merkle.h"
+#include "db/tree.h"
 #include "front/core.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #define PRINT_DEPTH_MAX 200u
@@ -31,7 +35,41 @@ static const char *const OP_NAMES[] = {
   [OP_GLUE] = "Glue", [OP_GLUE_ELEM] = "glue", [OP_UNGLUE] = "unglue",
   [OP_NONZERO] = "NonZero", [OP_NONZERO_OF] = "nonZero", [OP_NONZERO_VALUE] = "nonZeroValue",
   [OP_ADD_FITS] = "AddFits", [OP_MUL_FITS] = "MulFits", [OP_FITS] = "fits",
-  [OP_ADD_FITS_OF] = "addFits", [OP_MUL_FITS_OF] = "mulFits", [OP_NAT_MUL] = "natMul"
+  [OP_ADD_FITS_OF] = "addFits", [OP_MUL_FITS_OF] = "mulFits", [OP_NAT_MUL] = "natMul",
+  [OP_BOOL] = "Bool", [OP_TRUE] = "true", [OP_FALSE] = "false",
+  [OP_BOOL_IF] = "boolIf", [OP_BOOL_NOT] = "boolNot", [OP_BOOL_AND] = "boolAnd",
+  [OP_BOOL_OR] = "boolOr", [OP_BOOL_XOR] = "boolXor", [OP_BOOL_EQ] = "boolEq",
+  [OP_U32] = "U32", [OP_U32_ADD] = "u32Add", [OP_U32_MUL] = "u32Mul",
+  [OP_U32_SUB] = "u32Sub", [OP_U32_DIV] = "u32Div", [OP_U32_MOD] = "u32Mod",
+  [OP_U32_EQ] = "u32Eq", [OP_U32_LE] = "u32Le", [OP_U32_LT] = "u32Lt",
+  [OP_U32_TO_U64] = "u32ToU64", [OP_U64_TO_U32] = "u64ToU32",
+  [OP_U64] = "U64", [OP_U64_ADD] = "u64Add", [OP_U64_MUL] = "u64Mul",
+  [OP_U64_SUB] = "u64Sub", [OP_U64_DIV] = "u64Div", [OP_U64_MOD] = "u64Mod",
+  [OP_U64_EQ] = "u64Eq", [OP_U64_LE] = "u64Le", [OP_U64_LT] = "u64Lt",
+  [OP_BYTES] = "Bytes", [OP_BYTES_VAL] = "bytesVal", [OP_BYTES_ZERO] = "bytesZero",
+  [OP_BYTES_EQ] = "bytesEq", [OP_BYTES_CONCAT] = "bytesConcat", [OP_BYTES_AT] = "bytesAt",
+  [OP_SLICE_FITS] = "SliceFits", [OP_SLICE_FITS_OF] = "sliceFits", [OP_BYTES_SLICE] = "bytesSlice",
+  [OP_FIN_TO_U64] = "finToU64", [OP_FIN_OF] = "finOf", [OP_FIN_EQ] = "finEq", [OP_FIN_LT] = "finLt",
+  [OP_FIELD_ID] = "FieldId", [OP_FIELD_BN254] = "BN254", [OP_FIELD_GOLDILOCKS] = "Goldilocks",
+  [OP_F] = "F", [OP_F_VAL] = "fVal", [OP_F_ZERO] = "fZero", [OP_F_ONE] = "fOne",
+  [OP_F_ADD] = "fAdd", [OP_F_SUB] = "fSub", [OP_F_MUL] = "fMul", [OP_F_NEG] = "fNeg",
+  [OP_F_INV] = "fInv", [OP_F_EQ] = "fEq", [OP_F_FROM_U64] = "fFromU64",
+  [OP_F_FROM_BYTES] = "fFromBytes", [OP_F_TO_BYTES] = "fToBytes",
+  [OP_HASH_ID] = "HashId", [OP_HASH_SHA256] = "Sha256", [OP_HASH_POSEIDON2] = "Poseidon2",
+  [OP_DIGEST] = "Digest", [OP_DIGEST_VAL] = "digestVal", [OP_ROOT] = "Root", [OP_ROOT_VAL] = "rootVal",
+  [OP_LOG] = "Log", [OP_LOG_VAL] = "logVal",
+  [OP_INCLUSION] = "Inclusion", [OP_INCLUSION_VAL] = "mkInclusion",
+  [OP_CONSISTENCY] = "Consistency", [OP_CONSISTENCY_VAL] = "mkConsistency",
+  [OP_DIGEST_OF] = "digestOf", [OP_DIGEST_BYTES] = "digestBytes", [OP_DIGEST_EQ] = "digestEq",
+  [OP_ROOT_OF] = "rootOf", [OP_ROOT_BYTES] = "rootBytes", [OP_ROOT_EQ] = "rootEq",
+  [OP_HASH_LEAF] = "hashLeaf", [OP_HASH_NODE] = "hashNode",
+  [OP_LOG_EMPTY] = "logEmpty", [OP_LOG_SIZE] = "logSize", [OP_LOG_APPEND] = "logAppend", [OP_LOG_ROOT] = "logRoot",
+  [OP_VERIFY_INCLUSION] = "verifyInclusion", [OP_VERIFY_CONSISTENCY] = "verifyConsistency",
+  [OP_STMT] = "Stmt", [OP_STMT_VAL] = "mkStmt", [OP_STMT_PUB] = "stmtPub",
+  [OP_ZK_WITNESS] = "Witness", [OP_WITNESS_VAL] = "mkWitness", [OP_WITNESS_GET] = "witnessVal",
+  [OP_PROOF] = "Proof", [OP_PROOF_VAL] = "proofVal",
+  [OP_PROOF_BYTES] = "proofBytes", [OP_PROOF_FROM_BYTES] = "proofFromBytes", [OP_PROOF_EQ] = "proofEq",
+  [OP_ZK_PROVE] = "zkProve", [OP_ZK_VERIFY] = "zkVerify"
 };
 
 /* The number of arguments of each operation. VARIES: it comes from the
@@ -54,8 +92,41 @@ static const unsigned char OP_ARITY[] = {
   [OP_FIN_NEG] = 2, [OP_FIN_CASE] = VARIES, [OP_GLUE] = 3, [OP_GLUE_ELEM] = 3,
   [OP_UNGLUE] = 4,
   [OP_NONZERO] = 1, [OP_NONZERO_OF] = 1, [OP_NONZERO_VALUE] = 1,
-  [OP_ADD_FITS] = 2, [OP_MUL_FITS] = 2, [OP_FITS] = 0, [OP_ADD_FITS_OF] = 2,
-  [OP_MUL_FITS_OF] = 2, [OP_NAT_MUL] = 3
+  [OP_ADD_FITS] = 3, [OP_MUL_FITS] = 3, [OP_FITS] = 0, [OP_ADD_FITS_OF] = 3,
+  [OP_MUL_FITS_OF] = 3, [OP_NAT_MUL] = 3,
+  [OP_BOOL] = 0, [OP_TRUE] = 0, [OP_FALSE] = 0,
+  [OP_BOOL_IF] = 3, [OP_BOOL_NOT] = 1, [OP_BOOL_AND] = 2,
+  [OP_BOOL_OR] = 2, [OP_BOOL_XOR] = 2, [OP_BOOL_EQ] = 2,
+  [OP_U32] = 0, [OP_U32_ADD] = 3, [OP_U32_MUL] = 3,
+  [OP_U32_SUB] = 2, [OP_U32_DIV] = 2, [OP_U32_MOD] = 2,
+  [OP_U32_EQ] = 2, [OP_U32_LE] = 2, [OP_U32_LT] = 2,
+  [OP_U32_TO_U64] = 1, [OP_U64_TO_U32] = 1,
+  [OP_U64] = 0, [OP_U64_ADD] = 3, [OP_U64_MUL] = 3,
+  [OP_U64_SUB] = 2, [OP_U64_DIV] = 2, [OP_U64_MOD] = 2,
+  [OP_U64_EQ] = 2, [OP_U64_LE] = 2, [OP_U64_LT] = 2,
+  [OP_BYTES] = 1, [OP_BYTES_VAL] = VARIES, [OP_BYTES_ZERO] = 1, [OP_BYTES_EQ] = 3,
+  [OP_BYTES_CONCAT] = 5, [OP_BYTES_AT] = 3, [OP_SLICE_FITS] = 3, [OP_SLICE_FITS_OF] = 3,
+  [OP_BYTES_SLICE] = 5, [OP_FIN_TO_U64] = 2, [OP_FIN_OF] = 2, [OP_FIN_EQ] = 3, [OP_FIN_LT] = 3,
+  [OP_FIELD_ID] = 0, [OP_FIELD_BN254] = 0, [OP_FIELD_GOLDILOCKS] = 0,
+  [OP_F] = 1, [OP_F_VAL] = 5, [OP_F_ZERO] = 1, [OP_F_ONE] = 1,
+  [OP_F_ADD] = 3, [OP_F_SUB] = 3, [OP_F_MUL] = 3, [OP_F_NEG] = 2,
+  [OP_F_INV] = 2, [OP_F_EQ] = 3, [OP_F_FROM_U64] = 2,
+  [OP_F_FROM_BYTES] = 2, [OP_F_TO_BYTES] = 2,
+  [OP_HASH_ID] = 0, [OP_HASH_SHA256] = 0, [OP_HASH_POSEIDON2] = 0,
+  [OP_DIGEST] = 1, [OP_DIGEST_VAL] = 5, [OP_ROOT] = 1, [OP_ROOT_VAL] = 5,
+  [OP_LOG] = 1, [OP_LOG_VAL] = VARIES,
+  [OP_INCLUSION] = 1, [OP_INCLUSION_VAL] = 4,
+  [OP_CONSISTENCY] = 1, [OP_CONSISTENCY_VAL] = 4,
+  [OP_DIGEST_OF] = 2, [OP_DIGEST_BYTES] = 2, [OP_DIGEST_EQ] = 3,
+  [OP_ROOT_OF] = 2, [OP_ROOT_BYTES] = 2, [OP_ROOT_EQ] = 3,
+  [OP_HASH_LEAF] = 3, [OP_HASH_NODE] = 3,
+  [OP_LOG_EMPTY] = 1, [OP_LOG_SIZE] = 2, [OP_LOG_APPEND] = 5, [OP_LOG_ROOT] = 2,
+  [OP_VERIFY_INCLUSION] = 5, [OP_VERIFY_CONSISTENCY] = 4,
+  [OP_STMT] = 1, [OP_STMT_VAL] = 2, [OP_STMT_PUB] = 2,
+  [OP_ZK_WITNESS] = 1, [OP_WITNESS_VAL] = 2, [OP_WITNESS_GET] = 2,
+  [OP_PROOF] = 0, [OP_PROOF_VAL] = 4,
+  [OP_PROOF_BYTES] = 1, [OP_PROOF_FROM_BYTES] = 1, [OP_PROOF_EQ] = 2,
+  [OP_ZK_PROVE] = 6, [OP_ZK_VERIFY] = 5
 };
 
 typedef enum {
@@ -1216,29 +1287,42 @@ static int nat_fits(int add, uint64_t x, uint64_t y) {
   return add ? x + y >= x : x == 0 || y <= UINT64_MAX / x;
 }
 
-/* natAdd a b w and natMul a b w (notary S2, Q-S2-6 (b)): the Nat result. w
-   is the evidence that the result fits, so an open w stays stuck. The
-   checker gives the closed value fits only when the result fits. */
+static int u32_fits(int add, uint64_t x, uint64_t y) {
+  if (x > UINT32_MAX || y > UINT32_MAX)
+    return 0;
+  return add ? x + y <= UINT32_MAX : x * y <= UINT32_MAX;
+}
+
+/* natAdd/natMul, u32Add/u32Mul, u64Add/u64Mul: the word result with fits
+   evidence in a[2]. */
 static const Value *nat_arith(Machine *m, Op op, const Value *const *a, uint32_t n) {
   const Value *out;
   uint64_t x = 0;
   uint64_t y = 0;
+  int add = op == OP_NAT_ADD || op == OP_U32_ADD || op == OP_U64_ADD;
+  int is_u32 = op == OP_U32_ADD || op == OP_U32_MUL;
   if (!nat_args(m, op, a, n, &x, &y, &out) || blocked(m, a[2], op, 0, 0, a, n, &out))
     return out;
-  if (!val_is(a[2], OP_FITS) || !nat_fits(op == OP_NAT_ADD, x, y))
-    return internal(m, "a natAdd or natMul with evidence that does not hold");
-  return val_nat(m, op == OP_NAT_ADD ? x + y : x * y);
+  if (!val_is(a[2], OP_FITS) || !(is_u32 ? u32_fits(add, x, y) : nat_fits(add, x, y)))
+    return internal(m, "a checked add or mul with evidence that does not hold");
+  return val_nat(m, add ? x + y : x * y);
 }
 
-/* addFits a b and mulFits a b (notary S2): some fits when the result is at
-   most 2^64 - 1, else none. */
+/* addFits T a b and mulFits T a b: some fits when the result fits in T, else none. */
 static const Value *fits_of(Machine *m, Op op, const Value *const *a, uint32_t n) {
   const Value *out;
   uint64_t x = 0;
   uint64_t y = 0;
-  if (!nat_args(m, op, a, n, &x, &y, &out))
+  int add = op == OP_ADD_FITS_OF;
+  int ok;
+  if (blocked(m, a[0], op, 0, 0, a, n, &out) || blocked(m, a[1], op, 0, 0, a, n, &out) || blocked(m, a[2], op, 0, 0, a, n, &out))
     return out;
-  return nat_fits(op == OP_ADD_FITS_OF, x, y) ? make(m, VAL_OP, OP_SOME, 0, 1, constant(m, OP_FITS), NULL, NULL) : constant(m, OP_NONE);
+  if (a[1]->kind != VAL_NAT || a[2]->kind != VAL_NAT)
+    return internal(m, "a fits test on a value that is not a word");
+  x = a[1]->nat;
+  y = a[2]->nat;
+  ok = val_is(a[0], OP_U32) ? u32_fits(add, x, y) : nat_fits(add, x, y);
+  return ok ? make(m, VAL_OP, OP_SOME, 0, 1, constant(m, OP_FITS), NULL, NULL) : constant(m, OP_NONE);
 }
 
 /* len A X: the op count of the FreeMon value
@@ -1311,29 +1395,64 @@ static const Value *fm_len(Machine *m, const Value *const *a, uint32_t n) {
   return internal(m, "a len of a constructor of another family");
 }
 
-static const Value *nat_sub(Machine *m, const Value *const *a, uint32_t n) {
-  const Value *out;
-  uint64_t x = 0;
-  uint64_t y = 0;
-  if (!nat_args(m, OP_NAT_SUB, a, n, &x, &y, &out))
-    return out;
-  return val_nat(m, x < y ? 0 : x - y);
-}
-
-/* natDiv and natMod (S2, R14): the floor and the rest. The divisor is a
-   NonZero Nat (S3), so it is not 0. */
-static const Value *nat_divmod(Machine *m, Op op, const Value *const *a, uint32_t n) {
+static const Value *nat_sub(Machine *m, Op op, const Value *const *a, uint32_t n) {
   const Value *out;
   uint64_t x = 0;
   uint64_t y = 0;
   if (!nat_args(m, op, a, n, &x, &y, &out))
     return out;
-  if (y == 0)
-    return internal(m, "a natDiv or natMod with a 0 divisor");
-  return val_nat(m, op == OP_NAT_DIV ? x / y : x % y);
+  if (op == OP_U32_SUB && (x > UINT32_MAX || y > UINT32_MAX))
+    return internal(m, "a u32Sub on a value above 2^32 - 1");
+  return val_nat(m, x < y ? 0 : x - y);
 }
 
-/* nonZero x (S3): some x when x is not 0, else none.
+/* natDiv/natMod, u32Div/u32Mod, u64Div/u64Mod: the floor and the rest.
+   The divisor is a NonZero value, so it is not 0. */
+static const Value *nat_divmod(Machine *m, Op op, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t x = 0;
+  uint64_t y = 0;
+  int is_div = op == OP_NAT_DIV || op == OP_U32_DIV || op == OP_U64_DIV;
+  int is_u32 = op == OP_U32_DIV || op == OP_U32_MOD;
+  if (!nat_args(m, op, a, n, &x, &y, &out))
+    return out;
+  if (y == 0)
+    return internal(m, "a division or remainder with a 0 divisor");
+  if (is_u32 && (x > UINT32_MAX || y > UINT32_MAX))
+    return internal(m, "a u32Div or u32Mod on a value above 2^32 - 1");
+  return val_nat(m, is_div ? x / y : x % y);
+}
+
+/* Slice U2d: 1 when V is a canonical fVal [p, w0, w1, w2, w3]. */
+static int f_val_ok(const Value *v) {
+  uint32_t i;
+  if (!val_is(v, OP_F_VAL) || v->argc != 5u)
+    return 0;
+  for (i = 1u; i < 5u; i++) {
+    if (v->args[i]->kind != VAL_NAT)
+      return 0;
+  }
+  if (val_is(v->args[0], OP_FIELD_BN254)) {
+    uint64_t w[4];
+    Fe fe;
+    for (i = 0; i < 4u; i++)
+      w[i] = v->args[1u + i]->nat;
+    return fr_from_u64x4(&fe, w);
+  }
+  if (val_is(v->args[0], OP_FIELD_GOLDILOCKS))
+    return v->args[1]->nat < FG_MODULUS && v->args[2]->nat == 0u && v->args[3]->nat == 0u && v->args[4]->nat == 0u;
+  return 0;
+}
+
+static int f_val_same(const Value *x, const Value *y) {
+  uint32_t i;
+  int same = x->args[0]->op == y->args[0]->op;
+  for (i = 1u; same && i < 5u; i++)
+    same = x->args[i]->nat == y->args[i]->nat;
+  return same;
+}
+
+/* nonZero x (S3, S4 U2b, U2d): some x when x is not 0, else none.
    The NonZero value is the base value. */
 static const Value *nonzero_of(Machine *m, const Value *const *a, uint32_t n) {
   const Value *out;
@@ -1341,7 +1460,11 @@ static const Value *nonzero_of(Machine *m, const Value *const *a, uint32_t n) {
     return out;
   if (a[0]->kind == VAL_NAT)
     return a[0]->nat == 0 ? constant(m, OP_NONE) : make(m, VAL_OP, OP_SOME, 0, 1, a[0], NULL, NULL);
-  return internal(m, "nonZero on a value that is not a Nat");
+  if (f_val_ok(a[0])) {
+    int z = a[0]->args[1]->nat == 0u && a[0]->args[2]->nat == 0u && a[0]->args[3]->nat == 0u && a[0]->args[4]->nat == 0u;
+    return z ? constant(m, OP_NONE) : make(m, VAL_OP, OP_SOME, 0, 1, a[0], NULL, NULL);
+  }
+  return internal(m, "nonZero on a value that is not a word or field element");
 }
 
 /* nonZeroValue x (S3): the base value. An open x stays stuck. */
@@ -1415,6 +1538,1127 @@ static const Value *reduce_flag_if(Machine *m, const Value *const *a, uint32_t n
   if (val_is(a[0], OP_FLAG_NO))
     return a[2];
   return internal(m, "a flagIf of a value that is not a Flag");
+}
+
+static const Value *bool_val(Machine *m, int b) {
+  return constant(m, b ? OP_TRUE : OP_FALSE);
+}
+
+static int bool_arg(Machine *m, Op op, const Value *const *a, uint32_t n, uint32_t idx, int *val, const Value **out) {
+  if (blocked(m, a[idx], op, 0, 0, a, n, out))
+    return 0;
+  if (val_is(a[idx], OP_TRUE)) {
+    *val = 1;
+    return 1;
+  }
+  if (val_is(a[idx], OP_FALSE)) {
+    *val = 0;
+    return 1;
+  }
+  *out = internal(m, "a Bool operation on a value that is not a Bool");
+  return 0;
+}
+
+static const Value *reduce_bool_if(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  int b = 0;
+  if (!bool_arg(m, OP_BOOL_IF, a, n, 0, &b, &out))
+    return out;
+  return b ? a[1] : a[2];
+}
+
+static const Value *reduce_bool_not(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  int b = 0;
+  if (!bool_arg(m, OP_BOOL_NOT, a, n, 0, &b, &out))
+    return out;
+  return bool_val(m, !b);
+}
+
+static const Value *reduce_bool_bin(Machine *m, Op op, const Value *const *a, uint32_t n) {
+  const Value *out;
+  int x = 0;
+  int y = 0;
+  if (!bool_arg(m, op, a, n, 0, &x, &out) || !bool_arg(m, op, a, n, 1, &y, &out))
+    return out;
+  if (op == OP_BOOL_AND)
+    return bool_val(m, x && y);
+  if (op == OP_BOOL_OR)
+    return bool_val(m, x || y);
+  if (op == OP_BOOL_XOR)
+    return bool_val(m, x != y);
+  return bool_val(m, x == y);
+}
+
+static const Value *word_cmp(Machine *m, Op op, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t x = 0;
+  uint64_t y = 0;
+  int is_u32 = op == OP_U32_EQ || op == OP_U32_LE || op == OP_U32_LT;
+  if (!nat_args(m, op, a, n, &x, &y, &out))
+    return out;
+  if (is_u32 && (x > UINT32_MAX || y > UINT32_MAX))
+    return internal(m, "a U32 comparison on a value above 2^32 - 1");
+  if (op == OP_U32_EQ || op == OP_U64_EQ)
+    return bool_val(m, x == y);
+  if (op == OP_U32_LE || op == OP_U64_LE)
+    return bool_val(m, x <= y);
+  return bool_val(m, x < y);
+}
+
+static const Value *word_u32_to_u64(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  if (blocked(m, a[0], OP_U32_TO_U64, 0, 0, a, n, &out))
+    return out;
+  if (a[0]->kind != VAL_NAT || a[0]->nat > UINT32_MAX)
+    return internal(m, "u32ToU64 on a value that is not a U32");
+  return a[0];
+}
+
+static const Value *word_u64_to_u32(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  if (blocked(m, a[0], OP_U64_TO_U32, 0, 0, a, n, &out))
+    return out;
+  if (a[0]->kind != VAL_NAT)
+    return internal(m, "u64ToU32 on a value that is not a U64");
+  return a[0]->nat <= UINT32_MAX ? make(m, VAL_OP, OP_SOME, 0, 1, a[0], NULL, NULL) : constant(m, OP_NONE);
+}
+
+/* Slice U2c. A canonical bytes value is bytesVal [len, w0, ..., w(k-1)],
+   k = (len + 7) / 8, len <= BYTES_MAX. Byte i is big-endian in word i / 8
+   at shift 56 - 8 (i % 8); the tail bits of the last word are 0. */
+static int bytes_ok(const Value *b) {
+  uint64_t len;
+  uint32_t i;
+  if (!val_is(b, OP_BYTES_VAL) || b->argc < 1u || b->args[0]->kind != VAL_NAT || b->args[0]->nat > BYTES_MAX)
+    return 0;
+  len = b->args[0]->nat;
+  if (b->argc != 1u + (uint32_t)((len + 7u) / 8u))
+    return 0;
+  for (i = 1u; i < b->argc; i++)
+    if (b->args[i]->kind != VAL_NAT)
+      return 0;
+  return 1;
+}
+
+/* 1 when the canonical bytes values X and Y hold the same bytes. */
+static int bytes_same(const Value *x, const Value *y) {
+  uint32_t i;
+  int same = x->argc == y->argc;
+  for (i = 0; same && i < x->argc; i++)
+    same = x->args[i]->nat == y->args[i]->nat;
+  return same;
+}
+
+/* Byte I (I < len) of the canonical bytes value B. */
+static uint64_t bytes_at(const Value *b, uint64_t i) {
+  return (b->args[1u + i / 8u]->nat >> (56u - 8u * (i % 8u))) & 0xffu;
+}
+
+/* The canonical bytes value of the LEN bytes in BUF (LEN <= BYTES_MAX). */
+static const Value *bytes_make(Machine *m, const uint8_t *buf, uint64_t len) {
+  const Value *bm_args[1u + BYTES_MAX / 8u];
+  uint32_t bm_k = (uint32_t)((len + 7u) / 8u);
+  uint32_t j;
+  uint64_t i;
+  bm_args[0] = val_nat(m, len);
+  for (j = 0; j < bm_k; j++) {
+    uint64_t w = 0;
+    for (i = 0; i < 8u; i++)
+      w = (w << 8) | (8u * j + i < len ? (uint64_t)buf[8u * j + i] : 0u);
+    bm_args[1u + j] = val_nat(m, w);
+  }
+  return val_op(m, VAL_OP, OP_BYTES_VAL, 0, 0, bm_args, 1u + bm_k);
+}
+
+/* 1 when A[IDX] is a number (*X). Else *OUT is the stuck op or an error. */
+static int word_arg(Machine *m, Op op, const Value *const *a, uint32_t n, uint32_t idx, uint64_t *x, const Value **out) {
+  if (blocked(m, a[idx], op, 0, 0, a, n, out))
+    return 0;
+  if (a[idx]->kind != VAL_NAT) {
+    *out = internal(m, "a word operation on a value that is not a number");
+    return 0;
+  }
+  *x = a[idx]->nat;
+  return 1;
+}
+
+/* 1 when A[IDX] is a canonical bytes value. */
+static int bytes_arg(Machine *m, Op op, const Value *const *a, uint32_t n, uint32_t idx, const Value **out) {
+  if (blocked(m, a[idx], op, 0, 0, a, n, out))
+    return 0;
+  if (!bytes_ok(a[idx])) {
+    *out = internal(m, "a Bytes operation on a value that is not canonical bytes");
+    return 0;
+  }
+  return 1;
+}
+
+/* 1 when A[IDX] is the fits evidence. */
+static int fits_arg(Machine *m, Op op, const Value *const *a, uint32_t n, uint32_t idx, const Value **out) {
+  if (blocked(m, a[idx], op, 0, 0, a, n, out))
+    return 0;
+  if (!val_is(a[idx], OP_FITS)) {
+    *out = internal(m, "a Bytes operation with evidence that is not fits");
+    return 0;
+  }
+  return 1;
+}
+
+/* bytesZero n: n zero bytes. */
+static const Value *bytes_zero(Machine *m, const Value *const *a, uint32_t n) {
+  uint8_t bz_buf[BYTES_MAX];
+  const Value *out;
+  uint64_t len = 0;
+  if (!word_arg(m, OP_BYTES_ZERO, a, n, 0u, &len, &out))
+    return out;
+  if (len > BYTES_MAX) {
+    diag_fail(m->diag, "BYTES_RANGE", m->def, "bytesZero of %llu bytes is above %u bytes", (unsigned long long)len, BYTES_MAX);
+    return NULL;
+  }
+  memset(bz_buf, 0, sizeof bz_buf);
+  return bytes_make(m, bz_buf, len);
+}
+
+/* bytesEq n a b: true when the bytes are the same. */
+static const Value *bytes_eq(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint32_t i;
+  int same;
+  if (!bytes_arg(m, OP_BYTES_EQ, a, n, 1u, &out) || !bytes_arg(m, OP_BYTES_EQ, a, n, 2u, &out))
+    return out;
+  same = a[1]->argc == a[2]->argc;
+  for (i = 0; same && i < a[1]->argc; i++)
+    same = a[1]->args[i]->nat == a[2]->args[i]->nat;
+  return bool_val(m, same);
+}
+
+/* bytesConcat m n w a b: the bytes of a, then the bytes of b. */
+static const Value *bytes_concat(Machine *m, const Value *const *a, uint32_t n) {
+  uint8_t bc_buf[BYTES_MAX];
+  const Value *out;
+  uint64_t x_len;
+  uint64_t y_len;
+  uint64_t i;
+  if (!fits_arg(m, OP_BYTES_CONCAT, a, n, 2u, &out) || !bytes_arg(m, OP_BYTES_CONCAT, a, n, 3u, &out) || !bytes_arg(m, OP_BYTES_CONCAT, a, n, 4u, &out))
+    return out;
+  x_len = a[3]->args[0]->nat;
+  y_len = a[4]->args[0]->nat;
+  if (x_len > BYTES_MAX || y_len > BYTES_MAX - x_len) {
+    diag_fail(m->diag, "BYTES_RANGE", m->def, "bytesConcat length exceeds %u bytes", BYTES_MAX);
+    return NULL;
+  }
+  for (i = 0; i < x_len; i++)
+    bc_buf[i] = (uint8_t)bytes_at(a[3], i);
+  for (i = 0; i < y_len; i++)
+    bc_buf[x_len + i] = (uint8_t)bytes_at(a[4], i);
+  return bytes_make(m, bc_buf, x_len + y_len);
+}
+
+/* bytesAt n b i: byte i of b. */
+static const Value *bytes_index(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t i = 0;
+  if (!bytes_arg(m, OP_BYTES_AT, a, n, 1u, &out) || !word_arg(m, OP_BYTES_AT, a, n, 2u, &i, &out))
+    return out;
+  if (i >= a[1]->args[0]->nat)
+    return internal(m, "a bytesAt index past the end");
+  return val_nat(m, bytes_at(a[1], i));
+}
+
+/* sliceFits n s l: some fits when s + l <= n, else none. */
+static const Value *slice_fits_of(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t len = 0;
+  uint64_t s = 0;
+  uint64_t l = 0;
+  if (!word_arg(m, OP_SLICE_FITS_OF, a, n, 0u, &len, &out) || !word_arg(m, OP_SLICE_FITS_OF, a, n, 1u, &s, &out) || !word_arg(m, OP_SLICE_FITS_OF, a, n, 2u, &l, &out))
+    return out;
+  return s <= len && l <= len - s ? make(m, VAL_OP, OP_SOME, 0, 1, constant(m, OP_FITS), NULL, NULL) : constant(m, OP_NONE);
+}
+
+/* bytesSlice n s l w b: the l bytes of b from offset s. */
+static const Value *bytes_slice(Machine *m, const Value *const *a, uint32_t n) {
+  uint8_t bs_buf[BYTES_MAX];
+  const Value *out;
+  uint64_t s = 0;
+  uint64_t l = 0;
+  uint64_t len;
+  uint64_t i;
+  if (!word_arg(m, OP_BYTES_SLICE, a, n, 1u, &s, &out) || !word_arg(m, OP_BYTES_SLICE, a, n, 2u, &l, &out) || !fits_arg(m, OP_BYTES_SLICE, a, n, 3u, &out) || !bytes_arg(m, OP_BYTES_SLICE, a, n, 4u, &out))
+    return out;
+  len = a[4]->args[0]->nat;
+  if (s > len || l > len - s)
+    return internal(m, "a bytesSlice with evidence that does not hold");
+  for (i = 0; i < l; i++)
+    bs_buf[i] = (uint8_t)bytes_at(a[4], s + i);
+  return bytes_make(m, bs_buf, l);
+}
+
+/* finToU64 n x: the number x. */
+static const Value *fin_to_u64(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t x = 0;
+  if (!word_arg(m, OP_FIN_TO_U64, a, n, 1u, &x, &out))
+    return out;
+  return a[1];
+}
+
+/* finOf n x: some x when x < n, else none. */
+static const Value *fin_of(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t k = 0;
+  uint64_t x = 0;
+  if (!word_arg(m, OP_FIN_OF, a, n, 0u, &k, &out) || !word_arg(m, OP_FIN_OF, a, n, 1u, &x, &out))
+    return out;
+  return x < k ? make(m, VAL_OP, OP_SOME, 0, 1, a[1], NULL, NULL) : constant(m, OP_NONE);
+}
+
+/* finEq n a b and finLt n a b. */
+static const Value *fin_cmp(Machine *m, Op op, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t x = 0;
+  uint64_t y = 0;
+  if (!word_arg(m, op, a, n, 1u, &x, &out) || !word_arg(m, op, a, n, 2u, &y, &out))
+    return out;
+  return bool_val(m, op == OP_FIN_EQ ? x == y : x < y);
+}
+
+/* Slice U2d: prime field reducers for BN254 Fr and Goldilocks. */
+static const Value *f_make(Machine *m, Op pid, const uint64_t w[4]) {
+  const Value *fm_args[5];
+  fm_args[0] = constant(m, pid);
+  fm_args[1] = val_nat(m, w[0]);
+  fm_args[2] = val_nat(m, w[1]);
+  fm_args[3] = val_nat(m, w[2]);
+  fm_args[4] = val_nat(m, w[3]);
+  return val_op(m, VAL_OP, OP_F_VAL, 0, 0, fm_args, 5);
+}
+
+static int f_pid_arg(Machine *m, Op op, const Value *const *a, uint32_t n, Op *pid, const Value **out) {
+  if (blocked(m, a[0], op, 0, 0, a, n, out))
+    return 0;
+  if (!val_is(a[0], OP_FIELD_BN254) && !val_is(a[0], OP_FIELD_GOLDILOCKS)) {
+    *out = internal(m, "a Field operation on a value that is not a FieldId");
+    return 0;
+  }
+  *pid = a[0]->op;
+  return 1;
+}
+
+static int f_elem_arg(Machine *m, Op op, const Value *const *a, uint32_t n, uint32_t idx, Op pid, Fe *fr_out, uint64_t *fg_out, const Value **out) {
+  if (blocked(m, a[idx], op, 0, 0, a, n, out))
+    return 0;
+  if (!f_val_ok(a[idx]) || a[idx]->args[0]->op != pid) {
+    *out = internal(m, "a Field operation on a value that is not a canonical field element");
+    return 0;
+  }
+  if (pid == OP_FIELD_BN254) {
+    uint64_t w[4];
+    uint32_t i;
+    for (i = 0; i < 4u; i++)
+      w[i] = a[idx]->args[1u + i]->nat;
+    (void)fr_from_u64x4(fr_out, w);
+  } else {
+    *fg_out = a[idx]->args[1]->nat;
+  }
+  return 1;
+}
+
+static const Value *f_const(Machine *m, Op op, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op pid = OP_FIELD_BN254;
+  uint64_t w[4];
+  if (!f_pid_arg(m, op, a, n, &pid, &out))
+    return out;
+  w[0] = op == OP_F_ONE ? 1u : 0u;
+  w[1] = 0u;
+  w[2] = 0u;
+  w[3] = 0u;
+  return f_make(m, pid, w);
+}
+
+static const Value *f_bin(Machine *m, Op op, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op pid = OP_FIELD_BN254;
+  Fe fx;
+  Fe fy;
+  Fe fz;
+  uint64_t gx = 0;
+  uint64_t gy = 0;
+  uint64_t w[4] = {0u, 0u, 0u, 0u};
+  if (!f_pid_arg(m, op, a, n, &pid, &out))
+    return out;
+  if (!f_elem_arg(m, op, a, n, 1u, pid, &fx, &gx, &out) || !f_elem_arg(m, op, a, n, 2u, pid, &fy, &gy, &out))
+    return out;
+  if (pid == OP_FIELD_BN254) {
+    if (op == OP_F_ADD)
+      fr_add(&fz, &fx, &fy);
+    else if (op == OP_F_SUB)
+      fr_sub(&fz, &fx, &fy);
+    else
+      fr_mul(&fz, &fx, &fy);
+    fr_to_u64x4(w, &fz);
+  } else {
+    w[0] = op == OP_F_ADD ? fg_add(gx, gy) : op == OP_F_SUB ? fg_sub(gx, gy) : fg_mul(gx, gy);
+  }
+  return f_make(m, pid, w);
+}
+
+static const Value *f_un(Machine *m, Op op, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op pid = OP_FIELD_BN254;
+  Fe fx;
+  Fe fz;
+  uint64_t gx = 0;
+  uint64_t w[4] = {0u, 0u, 0u, 0u};
+  if (!f_pid_arg(m, op, a, n, &pid, &out))
+    return out;
+  if (!f_elem_arg(m, op, a, n, 1u, pid, &fx, &gx, &out))
+    return out;
+  if (pid == OP_FIELD_BN254) {
+    if (op == OP_F_NEG)
+      fr_neg(&fz, &fx);
+    else if (!fr_inv(&fz, &fx))
+      return internal(m, "fInv of zero");
+    fr_to_u64x4(w, &fz);
+  } else {
+    if (op == OP_F_NEG)
+      w[0] = fg_neg(gx);
+    else if (!fg_inv(&w[0], gx))
+      return internal(m, "fInv of zero");
+  }
+  return f_make(m, pid, w);
+}
+
+static const Value *f_eq_op(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op pid = OP_FIELD_BN254;
+  Fe fx;
+  Fe fy;
+  uint64_t gx = 0;
+  uint64_t gy = 0;
+  if (!f_pid_arg(m, OP_F_EQ, a, n, &pid, &out))
+    return out;
+  if (!f_elem_arg(m, OP_F_EQ, a, n, 1u, pid, &fx, &gx, &out) || !f_elem_arg(m, OP_F_EQ, a, n, 2u, pid, &fy, &gy, &out))
+    return out;
+  return bool_val(m, pid == OP_FIELD_BN254 ? fr_eq(&fx, &fy) : fg_eq(gx, gy));
+}
+
+static const Value *f_from_u64(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op pid = OP_FIELD_BN254;
+  uint64_t x = 0;
+  uint64_t w[4] = {0u, 0u, 0u, 0u};
+  if (!f_pid_arg(m, OP_F_FROM_U64, a, n, &pid, &out))
+    return out;
+  if (!word_arg(m, OP_F_FROM_U64, a, n, 1u, &x, &out))
+    return out;
+  w[0] = pid == OP_FIELD_GOLDILOCKS ? fg_from_u64(x) : x;
+  return f_make(m, pid, w);
+}
+
+static const Value *f_from_bytes(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op pid = OP_FIELD_BN254;
+  uint64_t need;
+  uint64_t i;
+  uint8_t buf[32];
+  uint64_t w[4] = {0u, 0u, 0u, 0u};
+  if (!f_pid_arg(m, OP_F_FROM_BYTES, a, n, &pid, &out))
+    return out;
+  if (!bytes_arg(m, OP_F_FROM_BYTES, a, n, 1u, &out))
+    return out;
+  need = pid == OP_FIELD_BN254 ? 32u : 8u;
+  if (a[1]->args[0]->nat != need)
+    return internal(m, "fFromBytes on a Bytes value of the wrong length");
+  for (i = 0; i < need; i++)
+    buf[i] = (uint8_t)bytes_at(a[1], i);
+  if (pid == OP_FIELD_BN254) {
+    Fe fe;
+    if (!fr_from_be32(&fe, buf))
+      return constant(m, OP_NONE);
+    fr_to_u64x4(w, &fe);
+  } else {
+    if (!fg_from_be8(&w[0], buf))
+      return constant(m, OP_NONE);
+  }
+  return make(m, VAL_OP, OP_SOME, 0, 1, f_make(m, pid, w), NULL, NULL);
+}
+
+static const Value *f_to_bytes(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op pid = OP_FIELD_BN254;
+  Fe fx;
+  uint64_t gx = 0;
+  uint8_t buf[32];
+  if (!f_pid_arg(m, OP_F_TO_BYTES, a, n, &pid, &out))
+    return out;
+  if (!f_elem_arg(m, OP_F_TO_BYTES, a, n, 1u, pid, &fx, &gx, &out))
+    return out;
+  if (pid == OP_FIELD_BN254) {
+    fr_to_be32(buf, &fx);
+    return bytes_make(m, buf, 32u);
+  }
+  fg_to_be8(buf, gx);
+  return bytes_make(m, buf, 8u);
+}
+
+/* Slice U3: Record (SHA-256 and Poseidon2 O(log n) MMR, RFC 9162). */
+static uint32_t rec_popcount(uint64_t x) {
+  uint32_t c = 0;
+  while (x != 0u) {
+    c += (uint32_t)(x & 1u);
+    x >>= 1;
+  }
+  return c;
+}
+
+static int rec_hash_id_ok(const Value *v) {
+  return val_is(v, OP_HASH_SHA256) || val_is(v, OP_HASH_POSEIDON2);
+}
+
+static int rec_digest_ok(const Value *v, Op op_val) {
+  uint32_t i;
+  if (!val_is(v, op_val) || v->argc != 5u || !rec_hash_id_ok(v->args[0]))
+    return 0;
+  for (i = 1u; i < 5u; i++) {
+    if (v->args[i]->kind != VAL_NAT)
+      return 0;
+  }
+  return 1;
+}
+
+static int rec_digest_same(const Value *x, const Value *y) {
+  uint32_t i;
+  int same = x->args[0]->op == y->args[0]->op;
+  for (i = 1u; same && i < 5u; i++)
+    same = x->args[i]->nat == y->args[i]->nat;
+  return same;
+}
+
+static int rec_log_ok(const Value *v) {
+  uint32_t i;
+  if (!val_is(v, OP_LOG_VAL) || v->argc < 2u || !rec_hash_id_ok(v->args[0]) || v->args[1]->kind != VAL_NAT)
+    return 0;
+  if (v->argc != 2u + 4u * rec_popcount(v->args[1]->nat))
+    return 0;
+  for (i = 2u; i < v->argc; i++) {
+    if (v->args[i]->kind != VAL_NAT)
+      return 0;
+  }
+  return 1;
+}
+
+static int rec_log_same(const Value *x, const Value *y) {
+  uint32_t i;
+  int same = x->argc == y->argc && x->args[0]->op == y->args[0]->op;
+  for (i = 1u; same && i < x->argc; i++)
+    same = x->args[i]->nat == y->args[i]->nat;
+  return same;
+}
+
+static void rec_pack_words(const MDigest *d, uint64_t w[4]) {
+  uint32_t i;
+  for (i = 0; i < 4u; i++) {
+    uint64_t v = 0;
+    uint32_t j;
+    for (j = 0; j < 8u; j++)
+      v = (v << 8) | (uint64_t)d->b[8u * i + j];
+    w[i] = v;
+  }
+}
+
+static void rec_unpack_words(const Value *const *args, MDigest *out) {
+  uint32_t i;
+  for (i = 0; i < 4u; i++) {
+    uint64_t v = args[i]->nat;
+    uint32_t j;
+    for (j = 0; j < 8u; j++)
+      out->b[8u * i + j] = (unsigned char)((v >> (56u - 8u * j)) & 0xffu);
+  }
+}
+
+static const Value *rec_digest_make(Machine *m, Op op_val, Op hid, const MDigest *d) {
+  const Value *rd_args[5];
+  uint64_t w[4];
+  uint32_t i;
+  rec_pack_words(d, w);
+  rd_args[0] = constant(m, hid);
+  for (i = 0; i < 4u; i++)
+    rd_args[1u + i] = val_nat(m, w[i]);
+  return val_op(m, VAL_OP, op_val, 0, 0, rd_args, 5);
+}
+
+static const Value *rec_log_make(Machine *m, Op hid, const Mmr *mmr) {
+  const Value *rl_args[2u + 4u * MERKLE_PEAKS];
+  uint32_t argc = 2u;
+  uint32_t b = MERKLE_PEAKS;
+  rl_args[0] = constant(m, hid);
+  rl_args[1] = val_nat(m, mmr->size);
+  while (b > 0u) {
+    b--;
+    if (((mmr->size >> b) & 1u) != 0u) {
+      uint64_t w[4];
+      uint32_t i;
+      rec_pack_words(&mmr->peak[b], w);
+      for (i = 0; i < 4u; i++)
+        rl_args[argc++] = val_nat(m, w[i]);
+    }
+  }
+  return val_op(m, VAL_OP, OP_LOG_VAL, 0, 0, rl_args, argc);
+}
+
+static void rec_log_unpack(const Value *v, Mmr *out) {
+  uint32_t pos = 2u;
+  uint32_t b = MERKLE_PEAKS;
+  mmr_empty(out);
+  out->size = v->args[1]->nat;
+  while (b > 0u) {
+    b--;
+    if (((out->size >> b) & 1u) != 0u) {
+      rec_unpack_words(v->args + pos, &out->peak[b]);
+      pos += 4u;
+    }
+  }
+}
+
+static int rec_hasher(Machine *m, Op hid, MHasher *out) {
+  if (hid == OP_HASH_SHA256) {
+    out->kind = HASH_SHA256;
+    out->p2 = NULL;
+    return 1;
+  }
+  if (m->p2 == NULL) {
+    m->p2 = arena_alloc(m->arena, sizeof(P2Params));
+    if (m->p2 == NULL) {
+      (void)oom(m);
+      return 0;
+    }
+    p2_params((P2Params *)m->p2);
+  }
+  out->kind = HASH_POSEIDON2;
+  out->p2 = (const P2Params *)m->p2;
+  return 1;
+}
+
+static int rec_hid_arg(Machine *m, Op op, const Value *const *a, uint32_t n, Op *hid, const Value **out) {
+  if (blocked(m, a[0], op, 0, 0, a, n, out))
+    return 0;
+  if (!rec_hash_id_ok(a[0])) {
+    *out = internal(m, "a Record operation on a value that is not a HashId");
+    return 0;
+  }
+  *hid = a[0]->op;
+  return 1;
+}
+
+static int rec_digest_arg(Machine *m, Op op, const Value *const *a, uint32_t n, uint32_t idx, Op op_val, Op hid, MDigest *d, const Value **out) {
+  if (blocked(m, a[idx], op, 0, 0, a, n, out))
+    return 0;
+  if (!rec_digest_ok(a[idx], op_val) || a[idx]->args[0]->op != hid) {
+    *out = internal(m, "a Record operation on a value that is not a canonical digest");
+    return 0;
+  }
+  rec_unpack_words(a[idx]->args + 1u, d);
+  return 1;
+}
+
+static int rec_log_arg(Machine *m, Op op, const Value *const *a, uint32_t n, uint32_t idx, Op hid, Mmr *mmr, const Value **out) {
+  if (blocked(m, a[idx], op, 0, 0, a, n, out))
+    return 0;
+  if (!rec_log_ok(a[idx]) || a[idx]->args[0]->op != hid) {
+    *out = internal(m, "a Record operation on a value that is not a canonical log");
+    return 0;
+  }
+  rec_log_unpack(a[idx], mmr);
+  return 1;
+}
+
+static int rec_fm_digests(Machine *m, Op op, const Value *const *a, uint32_t n, Op hid, const Value *x, MDigest path[66], size_t *count, const Value **out) {
+  const char *name;
+  uint32_t p;
+  int ok;
+  if (x == NULL || !spend(m, 1)) {
+    *out = NULL;
+    return 0;
+  }
+  if (blocked(m, x, op, 0, 0, a, n, out))
+    return 0;
+  if (val_is(x, OP_HCOMP) && x->argc == 4u) {
+    if (!ival_is_end(x->args[1], 0)) {
+      *out = val_op(m, VAL_STUCK, op, 0, 0, a, n);
+      return 0;
+    }
+    if (!enter(m)) {
+      *out = NULL;
+      return 0;
+    }
+    ok = rec_fm_digests(m, op, a, n, hid, x->args[3], path, count, out);
+    m->depth--;
+    return ok;
+  }
+  if (!val_is(x, OP_CTOR) || x->inst >= m->ctor_count || m->ctors[x->inst].family >= m->family_count) {
+    *out = internal(m, "a Record proof path that is not a FreeMon constructor");
+    return 0;
+  }
+  name = m->ctors[x->inst].name;
+  p = m->families[m->ctors[x->inst].family].param_count;
+  if (strcmp(name, "fmUnit") == 0)
+    return 1;
+  if (strcmp(name, "fmEta") == 0) {
+    if (p >= x->argc) {
+      *out = internal(m, "a Record proof fmEta with too few fields");
+      return 0;
+    }
+    if (blocked(m, x->args[p], op, 0, 0, a, n, out))
+      return 0;
+    if (!rec_digest_ok(x->args[p], OP_DIGEST_VAL) || x->args[p]->args[0]->op != hid) {
+      *out = internal(m, "a Record proof path element that is not a canonical digest");
+      return 0;
+    }
+    if (*count < 66u) {
+      rec_unpack_words(x->args[p]->args + 1u, &path[*count]);
+      (*count)++;
+    }
+    return 1;
+  }
+  if (strcmp(name, "fmMul") == 0) {
+    if (p + 2u > x->argc) {
+      *out = internal(m, "a Record proof fmMul with too few fields");
+      return 0;
+    }
+    if (!enter(m)) {
+      *out = NULL;
+      return 0;
+    }
+    ok = rec_fm_digests(m, op, a, n, hid, x->args[p], path, count, out) &&
+         rec_fm_digests(m, op, a, n, hid, x->args[p + 1u], path, count, out);
+    m->depth--;
+    return ok;
+  }
+  if (strcmp(name, "fmAssoc") == 0) {
+    if (p + 3u > x->argc) {
+      *out = internal(m, "a Record proof fmAssoc with too few fields");
+      return 0;
+    }
+    if (!enter(m)) {
+      *out = NULL;
+      return 0;
+    }
+    ok = rec_fm_digests(m, op, a, n, hid, x->args[p], path, count, out) &&
+         rec_fm_digests(m, op, a, n, hid, x->args[p + 1u], path, count, out) &&
+         rec_fm_digests(m, op, a, n, hid, x->args[p + 2u], path, count, out);
+    m->depth--;
+    return ok;
+  }
+  if (strcmp(name, "fmUnitL") == 0 || strcmp(name, "fmUnitR") == 0) {
+    if (p + 1u > x->argc) {
+      *out = internal(m, "a Record proof unit path with too few fields");
+      return 0;
+    }
+    if (!enter(m)) {
+      *out = NULL;
+      return 0;
+    }
+    ok = rec_fm_digests(m, op, a, n, hid, x->args[p], path, count, out);
+    m->depth--;
+    return ok;
+  }
+  if (strcmp(name, "fmSquash") == 0) {
+    *out = val_op(m, VAL_STUCK, op, 0, 0, a, n);
+    return 0;
+  }
+  *out = internal(m, "a Record proof path constructor of another family");
+  return 0;
+}
+
+static const Value *rec_digest_of(Machine *m, Op op, Op op_val, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op hid = OP_HASH_SHA256;
+  MDigest d;
+  uint64_t i;
+  if (!rec_hid_arg(m, op, a, n, &hid, &out) || !bytes_arg(m, op, a, n, 1u, &out))
+    return out;
+  if (a[1]->args[0]->nat != MERKLE_DIGEST)
+    return internal(m, "digestOf or rootOf on Bytes not of length 32");
+  for (i = 0; i < MERKLE_DIGEST; i++)
+    d.b[i] = (unsigned char)bytes_at(a[1], i);
+  return rec_digest_make(m, op_val, hid, &d);
+}
+
+static const Value *rec_digest_bytes(Machine *m, Op op, Op op_val, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op hid = OP_HASH_SHA256;
+  MDigest d;
+  if (!rec_hid_arg(m, op, a, n, &hid, &out) || !rec_digest_arg(m, op, a, n, 1u, op_val, hid, &d, &out))
+    return out;
+  return bytes_make(m, d.b, MERKLE_DIGEST);
+}
+
+static const Value *rec_digest_eq(Machine *m, Op op, Op op_val, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op hid = OP_HASH_SHA256;
+  MDigest x;
+  MDigest y;
+  if (!rec_hid_arg(m, op, a, n, &hid, &out) || !rec_digest_arg(m, op, a, n, 1u, op_val, hid, &x, &out) || !rec_digest_arg(m, op, a, n, 2u, op_val, hid, &y, &out))
+    return out;
+  return bool_val(m, mdigest_eq(&x, &y));
+}
+
+static const Value *rec_hash_leaf(Machine *m, const Value *const *a, uint32_t n) {
+  unsigned char rl_buf[BYTES_MAX];
+  const Value *out;
+  Op hid = OP_HASH_SHA256;
+  MHasher hasher;
+  MDigest d;
+  uint64_t len;
+  uint64_t i;
+  if (!rec_hid_arg(m, OP_HASH_LEAF, a, n, &hid, &out) || !bytes_arg(m, OP_HASH_LEAF, a, n, 2u, &out))
+    return out;
+  if (!rec_hasher(m, hid, &hasher))
+    return NULL;
+  len = a[2]->args[0]->nat;
+  for (i = 0; i < len; i++)
+    rl_buf[i] = (unsigned char)bytes_at(a[2], i);
+  if (!merkle_leaf(&hasher, rl_buf, (size_t)len, &d))
+    return internal(m, "hashLeaf input above MERKLE_LEAF_MAX");
+  return rec_digest_make(m, OP_DIGEST_VAL, hid, &d);
+}
+
+static const Value *rec_hash_node(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op hid = OP_HASH_SHA256;
+  MHasher hasher;
+  MDigest l;
+  MDigest r;
+  MDigest d;
+  if (!rec_hid_arg(m, OP_HASH_NODE, a, n, &hid, &out) || !rec_digest_arg(m, OP_HASH_NODE, a, n, 1u, OP_DIGEST_VAL, hid, &l, &out) || !rec_digest_arg(m, OP_HASH_NODE, a, n, 2u, OP_DIGEST_VAL, hid, &r, &out))
+    return out;
+  if (!rec_hasher(m, hid, &hasher))
+    return NULL;
+  merkle_node(&hasher, &l, &r, &d);
+  return rec_digest_make(m, OP_DIGEST_VAL, hid, &d);
+}
+
+static const Value *rec_log_empty(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op hid = OP_HASH_SHA256;
+  Mmr mmr;
+  if (!rec_hid_arg(m, OP_LOG_EMPTY, a, n, &hid, &out))
+    return out;
+  mmr_empty(&mmr);
+  return rec_log_make(m, hid, &mmr);
+}
+
+static const Value *rec_log_size(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op hid = OP_HASH_SHA256;
+  Mmr mmr;
+  if (!rec_hid_arg(m, OP_LOG_SIZE, a, n, &hid, &out) || !rec_log_arg(m, OP_LOG_SIZE, a, n, 1u, hid, &mmr, &out))
+    return out;
+  return val_nat(m, mmr.size);
+}
+
+static const Value *rec_log_append(Machine *m, const Value *const *a, uint32_t n) {
+  unsigned char ra_buf[BYTES_MAX];
+  const Value *out;
+  Op hid = OP_HASH_SHA256;
+  MHasher hasher;
+  Mmr mmr;
+  MDigest leaf;
+  uint64_t len;
+  uint64_t i;
+  if (!rec_hid_arg(m, OP_LOG_APPEND, a, n, &hid, &out) || !rec_log_arg(m, OP_LOG_APPEND, a, n, 2u, hid, &mmr, &out) || !bytes_arg(m, OP_LOG_APPEND, a, n, 3u, &out) || !fits_arg(m, OP_LOG_APPEND, a, n, 4u, &out))
+    return out;
+  if (!rec_hasher(m, hid, &hasher))
+    return NULL;
+  len = a[3]->args[0]->nat;
+  for (i = 0; i < len; i++)
+    ra_buf[i] = (unsigned char)bytes_at(a[3], i);
+  if (!merkle_leaf(&hasher, ra_buf, (size_t)len, &leaf))
+    return internal(m, "logAppend leaf above MERKLE_LEAF_MAX");
+  if (!mmr_append(&hasher, &mmr, &leaf))
+    return internal(m, "logAppend with evidence that does not hold");
+  return rec_log_make(m, hid, &mmr);
+}
+
+static const Value *rec_log_root(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op hid = OP_HASH_SHA256;
+  MHasher hasher;
+  Mmr mmr;
+  MDigest r;
+  if (!rec_hid_arg(m, OP_LOG_ROOT, a, n, &hid, &out) || !rec_log_arg(m, OP_LOG_ROOT, a, n, 1u, hid, &mmr, &out))
+    return out;
+  if (!rec_hasher(m, hid, &hasher))
+    return NULL;
+  mmr_root(&hasher, &mmr, &r);
+  return rec_digest_make(m, OP_ROOT_VAL, hid, &r);
+}
+
+static const Value *rec_verify_inclusion(Machine *m, const Value *const *a, uint32_t n) {
+  unsigned char vi_buf[BYTES_MAX];
+  MDigest siblings[66];
+  const Value *out;
+  Op hid = OP_HASH_SHA256;
+  MHasher hasher;
+  MDigest root_d;
+  MDigest leaf_d;
+  const Value *proof;
+  uint64_t idx;
+  uint64_t sz;
+  uint64_t len;
+  uint64_t i;
+  size_t scount = 0;
+  if (!rec_hid_arg(m, OP_VERIFY_INCLUSION, a, n, &hid, &out) || !rec_digest_arg(m, OP_VERIFY_INCLUSION, a, n, 1u, OP_ROOT_VAL, hid, &root_d, &out))
+    return out;
+  if (blocked(m, a[2], OP_VERIFY_INCLUSION, 0, 0, a, n, &out))
+    return out;
+  proof = a[2];
+  if (!val_is(proof, OP_INCLUSION_VAL) || proof->argc != 4u)
+    return internal(m, "verifyInclusion on a value that is not mkInclusion");
+  if (blocked(m, proof->args[0], OP_VERIFY_INCLUSION, 0, 0, a, n, &out))
+    return out;
+  if (!rec_hash_id_ok(proof->args[0]) || proof->args[0]->op != hid)
+    return internal(m, "verifyInclusion on a proof with a mismatched HashId");
+  if (blocked(m, proof->args[1], OP_VERIFY_INCLUSION, 0, 0, a, n, &out) || blocked(m, proof->args[2], OP_VERIFY_INCLUSION, 0, 0, a, n, &out))
+    return out;
+  if (proof->args[1]->kind != VAL_NAT || proof->args[2]->kind != VAL_NAT)
+    return internal(m, "verifyInclusion on a proof with non-numeric index or size");
+  idx = proof->args[1]->nat;
+  sz = proof->args[2]->nat;
+  if (!bytes_arg(m, OP_VERIFY_INCLUSION, a, n, 4u, &out))
+    return out;
+  if (!rec_fm_digests(m, OP_VERIFY_INCLUSION, a, n, hid, proof->args[3], siblings, &scount, &out))
+    return out;
+  if (!rec_hasher(m, hid, &hasher))
+    return NULL;
+  len = a[4]->args[0]->nat;
+  for (i = 0; i < len; i++)
+    vi_buf[i] = (unsigned char)bytes_at(a[4], i);
+  if (!merkle_leaf(&hasher, vi_buf, (size_t)len, &leaf_d))
+    return internal(m, "verifyInclusion leaf above MERKLE_LEAF_MAX");
+  if (scount > 65u)
+    return bool_val(m, 0);
+  return bool_val(m, mmr_verify_inclusion(&hasher, idx, sz, &leaf_d, siblings, scount, &root_d));
+}
+
+static const Value *rec_verify_consistency(Machine *m, const Value *const *a, uint32_t n) {
+  MDigest siblings[66];
+  const Value *out;
+  Op hid = OP_HASH_SHA256;
+  MHasher hasher;
+  MDigest r1_d;
+  MDigest r2_d;
+  const Value *proof;
+  uint64_t old_sz;
+  uint64_t new_sz;
+  size_t scount = 0;
+  if (!rec_hid_arg(m, OP_VERIFY_CONSISTENCY, a, n, &hid, &out) || !rec_digest_arg(m, OP_VERIFY_CONSISTENCY, a, n, 1u, OP_ROOT_VAL, hid, &r1_d, &out) || !rec_digest_arg(m, OP_VERIFY_CONSISTENCY, a, n, 2u, OP_ROOT_VAL, hid, &r2_d, &out))
+    return out;
+  if (blocked(m, a[3], OP_VERIFY_CONSISTENCY, 0, 0, a, n, &out))
+    return out;
+  proof = a[3];
+  if (!val_is(proof, OP_CONSISTENCY_VAL) || proof->argc != 4u)
+    return internal(m, "verifyConsistency on a value that is not mkConsistency");
+  if (blocked(m, proof->args[0], OP_VERIFY_CONSISTENCY, 0, 0, a, n, &out))
+    return out;
+  if (!rec_hash_id_ok(proof->args[0]) || proof->args[0]->op != hid)
+    return internal(m, "verifyConsistency on a proof with a mismatched HashId");
+  if (blocked(m, proof->args[1], OP_VERIFY_CONSISTENCY, 0, 0, a, n, &out) || blocked(m, proof->args[2], OP_VERIFY_CONSISTENCY, 0, 0, a, n, &out))
+    return out;
+  if (proof->args[1]->kind != VAL_NAT || proof->args[2]->kind != VAL_NAT)
+    return internal(m, "verifyConsistency on a proof with non-numeric sizes");
+  old_sz = proof->args[1]->nat;
+  new_sz = proof->args[2]->nat;
+  if (!rec_fm_digests(m, OP_VERIFY_CONSISTENCY, a, n, hid, proof->args[3], siblings, &scount, &out))
+    return out;
+  if (!rec_hasher(m, hid, &hasher))
+    return NULL;
+  if (scount > 65u)
+    return bool_val(m, 0);
+  return bool_val(m, mmr_verify_consistency(&hasher, old_sz, new_sz, &r1_d, &r2_d, siblings, scount));
+}
+
+/* Slice S4 U4: ZK check and eval (statement-bound Poseidon2 witness-hiding). */
+#define ZK_QUOTE_BASE 0x38000000u
+
+static int zk_proof_ok(const Value *v) {
+  uint32_t i;
+  if (!val_is(v, OP_PROOF_VAL) || v->argc != 4u)
+    return 0;
+  for (i = 0; i < 4u; i++) {
+    if (v->args[i]->kind != VAL_NAT)
+      return 0;
+  }
+  return 1;
+}
+
+static int zk_proof_same(const Value *x, const Value *y) {
+  uint32_t i;
+  int same = 1;
+  for (i = 0; same && i < 4u; i++)
+    same = x->args[i]->nat == y->args[i]->nat;
+  return same;
+}
+
+static const Value *zk_proof_make(Machine *m, const MDigest *d) {
+  const Value *zp_args[4];
+  uint64_t w[4];
+  uint32_t i;
+  rec_pack_words(d, w);
+  for (i = 0; i < 4u; i++)
+    zp_args[i] = val_nat(m, w[i]);
+  return val_op(m, VAL_OP, OP_PROOF_VAL, 0, 0, zp_args, 4);
+}
+
+static int zk_proof_arg(Machine *m, Op op, const Value *const *a, uint32_t n, uint32_t idx, MDigest *d, const Value **out) {
+  if (blocked(m, a[idx], op, 0, 0, a, n, out))
+    return 0;
+  if (!zk_proof_ok(a[idx])) {
+    *out = internal(m, "a ZK operation on a value that is not a canonical Proof");
+    return 0;
+  }
+  rec_unpack_words(a[idx]->args, d);
+  return 1;
+}
+
+static const Core *zk_quote_canon(Machine *m, uint32_t base, const Value *v, int reject_sys, int *open);
+
+/* Gives 1 on success, 0 when an argument is open, non-canonical (OP_SYSTEM)
+   or fails tree encoding, and -1 on a fatal evaluator error. */
+static int zk_digest(Machine *m, const Value *p_ty, const Value *w_ty, const Value *rel, const Value *pub, MDigest *out) {
+  static const unsigned char zk_tag[] = "notary.zk.proof.v1";
+  const Value *parts[4];
+  const Core *cores[4];
+  uint32_t base = ZK_QUOTE_BASE + (m->depth + 1u) * 2048u;
+  TreeBuf buf;
+  TreeRefs refs;
+  MHasher hasher;
+  uint32_t i;
+  parts[0] = p_ty;
+  parts[1] = w_ty;
+  parts[2] = rel;
+  parts[3] = pub;
+  for (i = 0; i < 4u; i++) {
+    int open = 0;
+    cores[i] = zk_quote_canon(m, base, parts[i], 1, &open);
+    if (open)
+      return 0;
+    if (cores[i] == NULL)
+      return -1;
+  }
+  tree_buf_init(&buf);
+  buf.bytes = malloc(256u);
+  if (buf.bytes == NULL) {
+    (void)oom(m);
+    return -1;
+  }
+  buf.cap = 256u;
+  memcpy(buf.bytes, zk_tag, sizeof zk_tag);
+  buf.len = sizeof zk_tag;
+  refs.m = m;
+  refs.hashes = NULL;
+  refs.known = NULL;
+  refs.used = NULL;
+  for (i = 0; i < 4u; i++)
+    tree_encode(&buf, &refs, cores[i]);
+  if (buf.failed) {
+    tree_buf_free(&buf);
+    return 0;
+  }
+  if (!rec_hasher(m, OP_HASH_POSEIDON2, &hasher)) {
+    tree_buf_free(&buf);
+    return -1;
+  }
+  p2_hash(out->b, hasher.p2, buf.bytes, buf.len);
+  tree_buf_free(&buf);
+  return 1;
+}
+
+static const Value *zk_wrap_get(Machine *m, Op op, Op op_val, const Value *const *a, uint32_t n) {
+  const Value *out;
+  if (blocked(m, a[1], op, 0, 0, a, n, &out))
+    return out;
+  if (!val_is(a[1], op_val) || a[1]->argc != 2u)
+    return internal(m, "stmtPub or witnessVal on a non-wrapper value");
+  return a[1]->args[1];
+}
+
+static const Value *zk_proof_bytes(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  MDigest d;
+  if (!zk_proof_arg(m, OP_PROOF_BYTES, a, n, 0u, &d, &out))
+    return out;
+  return bytes_make(m, d.b, MERKLE_DIGEST);
+}
+
+static const Value *zk_proof_from_bytes(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  MDigest d;
+  uint64_t i;
+  if (!bytes_arg(m, OP_PROOF_FROM_BYTES, a, n, 0u, &out))
+    return out;
+  if (a[0]->args[0]->nat != MERKLE_DIGEST)
+    return internal(m, "proofFromBytes on Bytes not of length 32");
+  for (i = 0; i < MERKLE_DIGEST; i++)
+    d.b[i] = (unsigned char)bytes_at(a[0], i);
+  return zk_proof_make(m, &d);
+}
+
+static const Value *zk_proof_eq(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  MDigest x;
+  MDigest y;
+  if (!zk_proof_arg(m, OP_PROOF_EQ, a, n, 0u, &x, &out) || !zk_proof_arg(m, OP_PROOF_EQ, a, n, 1u, &y, &out))
+    return out;
+  return bool_val(m, mdigest_eq(&x, &y));
+}
+
+static const Value *zk_prove(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  MDigest d;
+  uint32_t base = ZK_QUOTE_BASE + (m->depth + 1u) * 2048u;
+  int open = 0;
+  int rc;
+  if (blocked(m, a[3], OP_ZK_PROVE, 0, 0, a, n, &out))
+    return out;
+  if (!val_is(a[3], OP_STMT_VAL) || a[3]->argc != 2u)
+    return internal(m, "zkProve on a value that is not mkStmt");
+  if (blocked(m, a[4], OP_ZK_PROVE, 0, 0, a, n, &out))
+    return out;
+  if (!val_is(a[4], OP_WITNESS_VAL) || a[4]->argc != 2u)
+    return internal(m, "zkProve on a value that is not mkWitness");
+  if (zk_quote_canon(m, base, a[4]->args[1], 0, &open) == NULL)
+    return open ? val_op(m, VAL_STUCK, OP_ZK_PROVE, 0, 0, a, n) : NULL;
+  if (zk_quote_canon(m, base, a[5], 0, &open) == NULL)
+    return open ? val_op(m, VAL_STUCK, OP_ZK_PROVE, 0, 0, a, n) : NULL;
+  rc = zk_digest(m, a[0], a[1], a[2], a[3]->args[1], &d);
+  if (rc < 0)
+    return NULL;
+  if (rc == 0)
+    return val_op(m, VAL_STUCK, OP_ZK_PROVE, 0, 0, a, n);
+  return zk_proof_make(m, &d);
+}
+
+static const Value *zk_verify(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  MDigest want;
+  MDigest got;
+  int rc;
+  if (blocked(m, a[3], OP_ZK_VERIFY, 0, 0, a, n, &out))
+    return out;
+  if (!val_is(a[3], OP_STMT_VAL) || a[3]->argc != 2u)
+    return internal(m, "zkVerify on a value that is not mkStmt");
+  if (!zk_proof_arg(m, OP_ZK_VERIFY, a, n, 4u, &got, &out))
+    return out;
+  rc = zk_digest(m, a[0], a[1], a[2], a[3]->args[1], &want);
+  if (rc < 0)
+    return NULL;
+  if (rc == 0)
+    return val_op(m, VAL_STUCK, OP_ZK_VERIFY, 0, 0, a, n);
+  return bool_val(m, mdigest_eq(&want, &got));
 }
 
 static const Value *reduce_proj(Machine *m, uint32_t inst, uint32_t field, const Value *const *a, uint32_t n) {
@@ -1523,6 +2767,10 @@ static int arity_ok(const Machine *m, Op op, uint32_t inst, uint32_t n) {
     return n % 2u == 0u;
   if (op == OP_FIN_CASE)
     return n >= 2u;
+  if (op == OP_BYTES_VAL)
+    return n >= 1u;
+  if (op == OP_LOG_VAL)
+    return n >= 2u && (n - 2u) % 4u == 0u && (n - 2u) / 4u <= MERKLE_PEAKS;
   if (OP_ARITY[op] != VARIES)
     return n == (uint32_t)OP_ARITY[op];
   return n == varied_arity(m, op, inst);
@@ -1534,6 +2782,7 @@ static int arity_ok(const Machine *m, Op op, uint32_t inst, uint32_t n) {
 
 #define KAN_FRESH_BASE 0x20000000u
 #define KAN_FRESH_MASK 0x0fffffffu
+#define TRANSP_CONV_BASE 0x30000000u
 
 static const Value *line_at(Machine *m, const Value *line, const Value *r) {
   return path_apply(m, line, r, NULL, NULL);
@@ -1905,15 +3154,65 @@ static const Value *transp_family(Machine *m, const Value *line, const Value *ph
 static const Value *transp_data(Machine *m, const Value *head, const Value *line, const Value *phi, const Value *base) {
   int neutral = scrut_of(base) == SCRUT_NEUTRAL;
   switch (head->op) {
-  case OP_NAT: /* R27: a base former has no path structure */
-  case OP_FIN:
+  case OP_NAT: /* R27: a 0-ary base former has no path structure */
   case OP_FLAG:
   case OP_UNIT:
+  case OP_BOOL:
+  case OP_U32:
+  case OP_U64:
+  case OP_FIELD_ID:
+  case OP_HASH_ID:
+  case OP_PROOF:
+    return base;
+  case OP_FIN:
   case OP_KMAP:
   case OP_NONZERO:
   case OP_ADD_FITS:
   case OP_MUL_FITS:
-    return base;
+  case OP_BYTES:
+  case OP_SLICE_FITS:
+  case OP_F:
+  case OP_DIGEST:
+  case OP_ROOT:
+  case OP_LOG:
+  case OP_INCLUSION:
+  case OP_CONSISTENCY: {
+    const Value *at0 = line_at(m, line, val_iend(m, 0));
+    uint32_t level = TRANSP_CONV_BASE + (m->depth + 1u) * 2048u;
+    if (at0 == NULL)
+      return NULL;
+    if (conv_values(m, level, head, at0))
+      return base;
+    if (m->diag != NULL && m->diag->set)
+      return NULL;
+    break;
+  }
+  case OP_STMT:
+    if (neutral)
+      break;
+    if (!val_is(base, OP_STMT_VAL) || base->argc != 2u)
+      return not_typed(m);
+    {
+      const Value *end = line_former(m, line_at(m, line, val_iend(m, 1)), VAL_OP);
+      if (end == NULL)
+        return NULL;
+      if (!val_is(end, OP_STMT) || end->argc != 1u)
+        return not_typed(m);
+      return make(m, VAL_OP, OP_STMT_VAL, 0, 2, end->args[0], transp_part(m, line, 0, phi, base->args[1]), NULL);
+    }
+  case OP_ZK_WITNESS:
+    if (neutral)
+      break;
+    if (!val_is(base, OP_WITNESS_VAL) || base->argc != 2u)
+      return not_typed(m);
+    {
+      const Value *end = line_former(m, line_at(m, line, val_iend(m, 1)), VAL_OP);
+      if (end == NULL)
+        return NULL;
+      if (!val_is(end, OP_ZK_WITNESS) || end->argc != 1u)
+        return not_typed(m);
+      return make(m, VAL_OP, OP_WITNESS_VAL, 0, 2, end->args[0], transp_part(m, line, 0, phi, base->args[1]), NULL);
+    }
   case OP_PROD:
     if (neutral)
       break;
@@ -2007,6 +3306,88 @@ static const Value *transp_data(Machine *m, const Value *head, const Value *line
   case OP_ADD_FITS_OF:
   case OP_MUL_FITS_OF:
   case OP_NAT_MUL:
+  case OP_TRUE:
+  case OP_FALSE:
+  case OP_BOOL_IF:
+  case OP_BOOL_NOT:
+  case OP_BOOL_AND:
+  case OP_BOOL_OR:
+  case OP_BOOL_XOR:
+  case OP_BOOL_EQ:
+  case OP_U32_ADD:
+  case OP_U32_MUL:
+  case OP_U32_SUB:
+  case OP_U32_DIV:
+  case OP_U32_MOD:
+  case OP_U32_EQ:
+  case OP_U32_LE:
+  case OP_U32_LT:
+  case OP_U32_TO_U64:
+  case OP_U64_TO_U32:
+  case OP_U64_ADD:
+  case OP_U64_MUL:
+  case OP_U64_SUB:
+  case OP_U64_DIV:
+  case OP_U64_MOD:
+  case OP_U64_EQ:
+  case OP_U64_LE:
+  case OP_U64_LT:
+  case OP_BYTES_VAL:
+  case OP_BYTES_ZERO:
+  case OP_BYTES_EQ:
+  case OP_BYTES_CONCAT:
+  case OP_BYTES_AT:
+  case OP_SLICE_FITS_OF:
+  case OP_BYTES_SLICE:
+  case OP_FIN_TO_U64:
+  case OP_FIN_OF:
+  case OP_FIN_EQ:
+  case OP_FIN_LT:
+  case OP_FIELD_BN254:
+  case OP_FIELD_GOLDILOCKS:
+  case OP_F_VAL:
+  case OP_F_ZERO:
+  case OP_F_ONE:
+  case OP_F_ADD:
+  case OP_F_SUB:
+  case OP_F_MUL:
+  case OP_F_NEG:
+  case OP_F_INV:
+  case OP_F_EQ:
+  case OP_F_FROM_U64:
+  case OP_F_FROM_BYTES:
+  case OP_F_TO_BYTES:
+  case OP_HASH_SHA256:
+  case OP_HASH_POSEIDON2:
+  case OP_DIGEST_VAL:
+  case OP_ROOT_VAL:
+  case OP_LOG_VAL:
+  case OP_INCLUSION_VAL:
+  case OP_CONSISTENCY_VAL:
+  case OP_DIGEST_OF:
+  case OP_DIGEST_BYTES:
+  case OP_DIGEST_EQ:
+  case OP_ROOT_OF:
+  case OP_ROOT_BYTES:
+  case OP_ROOT_EQ:
+  case OP_HASH_LEAF:
+  case OP_HASH_NODE:
+  case OP_LOG_EMPTY:
+  case OP_LOG_SIZE:
+  case OP_LOG_APPEND:
+  case OP_LOG_ROOT:
+  case OP_VERIFY_INCLUSION:
+  case OP_VERIFY_CONSISTENCY:
+  case OP_STMT_VAL:
+  case OP_STMT_PUB:
+  case OP_WITNESS_VAL:
+  case OP_WITNESS_GET:
+  case OP_PROOF_VAL:
+  case OP_PROOF_BYTES:
+  case OP_PROOF_FROM_BYTES:
+  case OP_PROOF_EQ:
+  case OP_ZK_PROVE:
+  case OP_ZK_VERIFY:
     return internal(m, "a transport along a line that is not a type");
   }
   return transp_stuck(m, line, phi, base);
@@ -2224,6 +3605,18 @@ static int same_head_at(Machine *m, const Value *b, const Value *v) {
     return 0;
   if (v->kind == VAL_NAT)
     return x->kind == VAL_NAT && x->nat == v->nat;
+  if (val_is(v, OP_BYTES_VAL)) /* U2c: a bytes literal is one head */
+    return bytes_ok(x) && bytes_ok(v) && bytes_same(x, v);
+  if (val_is(v, OP_F_VAL)) /* U2d: a field literal is one head */
+    return f_val_ok(x) && f_val_ok(v) && f_val_same(x, v);
+  if (val_is(v, OP_DIGEST_VAL)) /* U3: a digest literal is one head */
+    return rec_digest_ok(x, OP_DIGEST_VAL) && rec_digest_ok(v, OP_DIGEST_VAL) && rec_digest_same(x, v);
+  if (val_is(v, OP_ROOT_VAL)) /* U3: a root literal is one head */
+    return rec_digest_ok(x, OP_ROOT_VAL) && rec_digest_ok(v, OP_ROOT_VAL) && rec_digest_same(x, v);
+  if (val_is(v, OP_LOG_VAL)) /* U3: a log literal is one head */
+    return rec_log_ok(x) && rec_log_ok(v) && rec_log_same(x, v);
+  if (val_is(v, OP_PROOF_VAL)) /* U4: a proof literal is one head */
+    return zk_proof_ok(x) && zk_proof_ok(v) && zk_proof_same(x, v);
   return x->kind == VAL_OP && x->op == v->op && x->inst == v->inst && x->argc == v->argc;
 }
 
@@ -2242,7 +3635,7 @@ static const Value *hcomp_data(Machine *m, const Value *ty, const Value *phi, co
   for (k = 0; k + 1u < sys->argc; k += 2u)
     if (!ival_is_end(face_norm(m, sys->args[k]), 0) && !same_head_at(m, sys->args[k + 1u], base))
       return hcomp_stuck(m, ty, phi, sys, base);
-  if (base->kind != VAL_OP || base->argc == 0u) /* R27: a literal is the base */
+  if (base->kind != VAL_OP || base->argc == 0u || val_is(base, OP_BYTES_VAL) || val_is(base, OP_F_VAL) || val_is(base, OP_DIGEST_VAL) || val_is(base, OP_ROOT_VAL) || val_is(base, OP_LOG_VAL) || val_is(base, OP_PROOF_VAL)) /* R27: a literal is the base */
     return base;
   args = arena_alloc(m->arena, ((size_t)base->argc + 1u) * sizeof *args);
   if (args == NULL)
@@ -2893,6 +4286,38 @@ static const Value *reduce_op(Machine *m, Op op, uint32_t inst, uint32_t field, 
   case OP_ADD_FITS:
   case OP_MUL_FITS:
   case OP_FITS:
+  case OP_BOOL:
+  case OP_TRUE:
+  case OP_FALSE:
+  case OP_U32:
+  case OP_U64:
+  case OP_BYTES:
+  case OP_BYTES_VAL:
+  case OP_SLICE_FITS:
+  case OP_FIELD_ID:
+  case OP_FIELD_BN254:
+  case OP_FIELD_GOLDILOCKS:
+  case OP_F:
+  case OP_F_VAL:
+  case OP_HASH_ID:
+  case OP_HASH_SHA256:
+  case OP_HASH_POSEIDON2:
+  case OP_DIGEST:
+  case OP_DIGEST_VAL:
+  case OP_ROOT:
+  case OP_ROOT_VAL:
+  case OP_LOG:
+  case OP_LOG_VAL:
+  case OP_INCLUSION:
+  case OP_INCLUSION_VAL:
+  case OP_CONSISTENCY:
+  case OP_CONSISTENCY_VAL:
+  case OP_STMT:
+  case OP_STMT_VAL:
+  case OP_ZK_WITNESS:
+  case OP_WITNESS_VAL:
+  case OP_PROOF:
+  case OP_PROOF_VAL:
     return val_op(m, VAL_OP, op, inst, field, a, n);
   case OP_CTOR:
     return reduce_ctor(m, inst, field, a, n);
@@ -2934,12 +4359,18 @@ static const Value *reduce_op(Machine *m, Op op, uint32_t inst, uint32_t field, 
     return reduce_filter(m, inst, a, n);
   case OP_NAT_ADD:
   case OP_NAT_MUL:
+  case OP_U32_ADD:
+  case OP_U32_MUL:
+  case OP_U64_ADD:
+  case OP_U64_MUL:
     return nat_arith(m, op, a, n);
   case OP_ADD_FITS_OF:
   case OP_MUL_FITS_OF:
     return fits_of(m, op, a, n);
   case OP_NAT_SUB:
-    return nat_sub(m, a, n);
+  case OP_U32_SUB:
+  case OP_U64_SUB:
+    return nat_sub(m, op, a, n);
   case OP_FIN_ADD:
     return fin_add(m, a, n);
   case OP_FIN_NEG:
@@ -2951,7 +4382,110 @@ static const Value *reduce_op(Machine *m, Op op, uint32_t inst, uint32_t field, 
     return nat_test(m, op, a, n);
   case OP_NAT_DIV:
   case OP_NAT_MOD:
+  case OP_U32_DIV:
+  case OP_U32_MOD:
+  case OP_U64_DIV:
+  case OP_U64_MOD:
     return nat_divmod(m, op, a, n);
+  case OP_U32_EQ:
+  case OP_U32_LE:
+  case OP_U32_LT:
+  case OP_U64_EQ:
+  case OP_U64_LE:
+  case OP_U64_LT:
+    return word_cmp(m, op, a, n);
+  case OP_U32_TO_U64:
+    return word_u32_to_u64(m, a, n);
+  case OP_U64_TO_U32:
+    return word_u64_to_u32(m, a, n);
+  case OP_BYTES_ZERO:
+    return bytes_zero(m, a, n);
+  case OP_BYTES_EQ:
+    return bytes_eq(m, a, n);
+  case OP_BYTES_CONCAT:
+    return bytes_concat(m, a, n);
+  case OP_BYTES_AT:
+    return bytes_index(m, a, n);
+  case OP_SLICE_FITS_OF:
+    return slice_fits_of(m, a, n);
+  case OP_BYTES_SLICE:
+    return bytes_slice(m, a, n);
+  case OP_FIN_TO_U64:
+    return fin_to_u64(m, a, n);
+  case OP_FIN_OF:
+    return fin_of(m, a, n);
+  case OP_FIN_EQ:
+  case OP_FIN_LT:
+    return fin_cmp(m, op, a, n);
+  case OP_F_ZERO:
+  case OP_F_ONE:
+    return f_const(m, op, a, n);
+  case OP_F_ADD:
+  case OP_F_SUB:
+  case OP_F_MUL:
+    return f_bin(m, op, a, n);
+  case OP_F_NEG:
+  case OP_F_INV:
+    return f_un(m, op, a, n);
+  case OP_F_EQ:
+    return f_eq_op(m, a, n);
+  case OP_F_FROM_U64:
+    return f_from_u64(m, a, n);
+  case OP_F_FROM_BYTES:
+    return f_from_bytes(m, a, n);
+  case OP_F_TO_BYTES:
+    return f_to_bytes(m, a, n);
+  case OP_DIGEST_OF:
+    return rec_digest_of(m, OP_DIGEST_OF, OP_DIGEST_VAL, a, n);
+  case OP_ROOT_OF:
+    return rec_digest_of(m, OP_ROOT_OF, OP_ROOT_VAL, a, n);
+  case OP_DIGEST_BYTES:
+    return rec_digest_bytes(m, OP_DIGEST_BYTES, OP_DIGEST_VAL, a, n);
+  case OP_ROOT_BYTES:
+    return rec_digest_bytes(m, OP_ROOT_BYTES, OP_ROOT_VAL, a, n);
+  case OP_DIGEST_EQ:
+    return rec_digest_eq(m, OP_DIGEST_EQ, OP_DIGEST_VAL, a, n);
+  case OP_ROOT_EQ:
+    return rec_digest_eq(m, OP_ROOT_EQ, OP_ROOT_VAL, a, n);
+  case OP_HASH_LEAF:
+    return rec_hash_leaf(m, a, n);
+  case OP_HASH_NODE:
+    return rec_hash_node(m, a, n);
+  case OP_LOG_EMPTY:
+    return rec_log_empty(m, a, n);
+  case OP_LOG_SIZE:
+    return rec_log_size(m, a, n);
+  case OP_LOG_APPEND:
+    return rec_log_append(m, a, n);
+  case OP_LOG_ROOT:
+    return rec_log_root(m, a, n);
+  case OP_VERIFY_INCLUSION:
+    return rec_verify_inclusion(m, a, n);
+  case OP_VERIFY_CONSISTENCY:
+    return rec_verify_consistency(m, a, n);
+  case OP_STMT_PUB:
+    return zk_wrap_get(m, OP_STMT_PUB, OP_STMT_VAL, a, n);
+  case OP_WITNESS_GET:
+    return zk_wrap_get(m, OP_WITNESS_GET, OP_WITNESS_VAL, a, n);
+  case OP_PROOF_BYTES:
+    return zk_proof_bytes(m, a, n);
+  case OP_PROOF_FROM_BYTES:
+    return zk_proof_from_bytes(m, a, n);
+  case OP_PROOF_EQ:
+    return zk_proof_eq(m, a, n);
+  case OP_ZK_PROVE:
+    return zk_prove(m, a, n);
+  case OP_ZK_VERIFY:
+    return zk_verify(m, a, n);
+  case OP_BOOL_IF:
+    return reduce_bool_if(m, a, n);
+  case OP_BOOL_NOT:
+    return reduce_bool_not(m, a, n);
+  case OP_BOOL_AND:
+  case OP_BOOL_OR:
+  case OP_BOOL_XOR:
+  case OP_BOOL_EQ:
+    return reduce_bool_bin(m, op, a, n);
   case OP_NONZERO_OF:
     return nonzero_of(m, a, n);
   case OP_NONZERO_VALUE:
@@ -3379,6 +4913,394 @@ const Core *quote_value(Machine *m, uint32_t level, const Value *v) {
   return c;
 }
 
+static int core_is_binder(CoreKind kind) {
+  return kind == CORE_LAM || kind == CORE_PI || kind == CORE_SIGMA || kind == CORE_PLAM || kind == CORE_PATHP;
+}
+
+static const Core *zk_quote_value(Machine *m, uint32_t base, uint32_t level, const Value *v, int reject_sys, int *open);
+
+static const Core *zk_quote_ival(Machine *m, uint32_t base, uint32_t level, const Value *v, int *open) {
+  const Core *out = core_leaf(m, CORE_IZERO, 0);
+  uint32_t i;
+  uint32_t j;
+  for (i = 0; i < v->conj_count; i++) {
+    const IConj *k = &v->conj[i];
+    const Core *t = k->count == 0 ? core_leaf(m, CORE_IONE, 0) : NULL;
+    for (j = 0; j < k->count; j++) {
+      uint32_t lit = k->lits[j];
+      uint32_t lv = lit >> 1u;
+      Core *vc;
+      const Core *l;
+      if (lv < base || lv >= level) {
+        *open = 1;
+        return NULL;
+      }
+      vc = new_core(m, CORE_VAR);
+      if (vc == NULL)
+        return NULL;
+      vc->index = level - 1u - lv;
+      l = (lit & 1u) != 0u ? core_pair(m, CORE_INEG, vc, NULL) : vc;
+      t = j == 0 ? l : core_pair(m, CORE_IMEET, t, l);
+    }
+    out = i == 0 ? t : core_pair(m, CORE_IJOIN, out, t);
+  }
+  return out;
+}
+
+static const Core *zk_quote_binder(Machine *m, uint32_t base, uint32_t level, const Value *v, CoreKind kind, int reject_sys, int *open) {
+  int has_dom = kind == CORE_PI || kind == CORE_SIGMA;
+  int interval = kind == CORE_PLAM || kind == CORE_PATHP;
+  const Core *dom = has_dom ? zk_quote_value(m, base, level, v->dom, reject_sys, open) : NULL;
+  const Core *body;
+  const Core **ends = NULL;
+  Core *c;
+  if (*open || (has_dom && dom == NULL))
+    return NULL;
+  body = zk_quote_value(m, base, level + 1u, closure_apply(m, v, interval ? val_ivar(m, level) : val_var(m, level)), reject_sys, open);
+  if (*open || body == NULL)
+    return NULL;
+  if (kind == CORE_PATHP) {
+    if (v->argc != 2u || v->args[0] == NULL || v->args[1] == NULL) {
+      internal(m, "a path with no ends");
+      return NULL;
+    }
+    ends = arena_alloc(m->arena, 2u * sizeof *ends);
+    if (ends == NULL) {
+      oom(m);
+      return NULL;
+    }
+    ends[0] = zk_quote_value(m, base, level, v->args[0], reject_sys, open);
+    if (*open || ends[0] == NULL)
+      return NULL;
+    ends[1] = zk_quote_value(m, base, level, v->args[1], reject_sys, open);
+    if (*open || ends[1] == NULL)
+      return NULL;
+  }
+  c = new_core(m, kind);
+  if (c == NULL)
+    return NULL;
+  c->name = v->name;
+  c->a = dom;
+  c->b = body;
+  c->args = ends;
+  c->argc = ends != NULL ? 2u : 0u;
+  return c;
+}
+
+static const Core *zk_quote_inner(Machine *m, uint32_t base, uint32_t level, const Value *v, int reject_sys, int *open) {
+  switch (v->kind) {
+  case VAL_NAT:
+    return core_leaf(m, CORE_NAT, v->nat);
+  case VAL_UNIV:
+    return core_leaf(m, CORE_UNIV, v->nat);
+  case VAL_VAR:
+    if (v->nat < base || v->nat >= level) {
+      *open = 1;
+      return NULL;
+    }
+    {
+      Core *c = new_core(m, CORE_VAR);
+      if (c != NULL)
+        c->index = level - 1u - (uint32_t)v->nat;
+      return c;
+    }
+  case VAL_APP: {
+    const Core *fn = zk_quote_value(m, base, level, v->dom, reject_sys, open);
+    const Core *arg = fn == NULL ? NULL : zk_quote_value(m, base, level, v->arg, reject_sys, open);
+    return arg == NULL ? NULL : core_pair(m, CORE_APP, fn, arg);
+  }
+  case VAL_PAPP: {
+    /* conv_loop compares VAL_PAPP only on dom and arg, ignoring cached ends. */
+    const Core *path = zk_quote_value(m, base, level, v->dom, reject_sys, open);
+    const Core *r = path == NULL ? NULL : zk_quote_value(m, base, level, v->arg, reject_sys, open);
+    return r == NULL ? NULL : core_pair(m, CORE_PAPP, path, r);
+  }
+  case VAL_LAM:
+    return zk_quote_binder(m, base, level, v, CORE_LAM, reject_sys, open);
+  case VAL_PI:
+    return zk_quote_binder(m, base, level, v, CORE_PI, reject_sys, open);
+  case VAL_SIGMA:
+    return zk_quote_binder(m, base, level, v, CORE_SIGMA, reject_sys, open);
+  case VAL_PLAM:
+    return zk_quote_binder(m, base, level, v, CORE_PLAM, reject_sys, open);
+  case VAL_PATHP:
+    return zk_quote_binder(m, base, level, v, CORE_PATHP, reject_sys, open);
+  case VAL_IVAL:
+    return zk_quote_ival(m, base, level, v, open);
+  case VAL_OP:
+  case VAL_STUCK: {
+    const Core **args;
+    Core *c;
+    uint32_t i;
+    if (reject_sys && v->op == OP_SYSTEM) {
+      *open = 1;
+      return NULL;
+    }
+    args = arena_alloc(m->arena, ((size_t)v->argc + 1u) * sizeof *args);
+    if (args == NULL) {
+      oom(m);
+      return NULL;
+    }
+    for (i = 0; i < v->argc; i++) {
+      args[i] = zk_quote_value(m, base, level, v->args[i], reject_sys, open);
+      if (*open || args[i] == NULL)
+        return NULL;
+    }
+    c = new_core(m, CORE_OP);
+    if (c == NULL)
+      return NULL;
+    c->op = v->op;
+    c->inst = v->inst;
+    c->field = v->field;
+    c->args = args;
+    c->argc = v->argc;
+    return c;
+  }
+  }
+  internal(m, "an unknown value");
+  return NULL;
+}
+
+static const Core *zk_quote_value(Machine *m, uint32_t base, uint32_t level, const Value *v, int reject_sys, int *open) {
+  const Core *c;
+  if (v == NULL || *open || !spend(m, 1) || !enter(m))
+    return NULL;
+  c = zk_quote_inner(m, base, level, v, reject_sys, open);
+  m->depth--;
+  return c;
+}
+
+static int zk_core_uses(Machine *m, const Core *c, uint32_t depth, int *err) {
+  uint32_t i;
+  int hit = 0;
+  if (c == NULL)
+    return 0;
+  if (!spend(m, 1) || !enter(m)) {
+    *err = 1;
+    return 0;
+  }
+  if (c->kind == CORE_VAR) {
+    hit = c->index == depth;
+  } else {
+    hit = zk_core_uses(m, c->a, depth, err) || (!*err && zk_core_uses(m, c->b, depth + (uint32_t)core_is_binder(c->kind), err));
+    for (i = 0; i < c->argc && !hit && !*err; i++)
+      hit = zk_core_uses(m, c->args[i], depth, err);
+  }
+  m->depth--;
+  return hit;
+}
+
+static const Core *zk_core_unshift(Machine *m, const Core *c, uint32_t depth) {
+  Core *out;
+  const Core **args = NULL;
+  uint32_t i;
+  if (c == NULL)
+    return NULL;
+  if (!spend(m, 1) || !enter(m))
+    return NULL;
+  out = new_core(m, c->kind);
+  if (out == NULL) {
+    m->depth--;
+    return NULL;
+  }
+  *out = *c;
+  if (c->kind == CORE_VAR) {
+    if (out->index > depth)
+      out->index--;
+    m->depth--;
+    return out;
+  }
+  if (c->a != NULL) {
+    out->a = zk_core_unshift(m, c->a, depth);
+    if (out->a == NULL) {
+      m->depth--;
+      return NULL;
+    }
+  }
+  if (c->b != NULL) {
+    out->b = zk_core_unshift(m, c->b, depth + (uint32_t)core_is_binder(c->kind));
+    if (out->b == NULL) {
+      m->depth--;
+      return NULL;
+    }
+  }
+  if (c->argc > 0u) {
+    args = arena_alloc(m->arena, ((size_t)c->argc + 1u) * sizeof *args);
+    if (args == NULL) {
+      oom(m);
+      m->depth--;
+      return NULL;
+    }
+    for (i = 0; i < c->argc; i++) {
+      args[i] = zk_core_unshift(m, c->args[i], depth);
+      if (c->args[i] != NULL && args[i] == NULL) {
+        m->depth--;
+        return NULL;
+      }
+    }
+    out->args = args;
+  }
+  m->depth--;
+  return out;
+}
+
+static int zk_core_eq(Machine *m, const Core *a, const Core *b, int *err) {
+  uint32_t i;
+  int eq = 0;
+  if (a == b)
+    return 1;
+  if (a == NULL || b == NULL || a->kind != b->kind)
+    return 0;
+  if (!spend(m, 1) || !enter(m)) {
+    *err = 1;
+    return 0;
+  }
+  switch (a->kind) {
+  case CORE_VAR:
+  case CORE_GLOBAL:
+    eq = a->index == b->index;
+    break;
+  case CORE_NAT:
+  case CORE_UNIV:
+    eq = a->nat == b->nat;
+    break;
+  case CORE_IZERO:
+  case CORE_IONE:
+    eq = 1;
+    break;
+  case CORE_INEG:
+    eq = zk_core_eq(m, a->a, b->a, err);
+    break;
+  case CORE_LAM:
+  case CORE_PI:
+  case CORE_SIGMA:
+  case CORE_APP:
+  case CORE_PLAM:
+  case CORE_IMEET:
+  case CORE_IJOIN:
+    eq = zk_core_eq(m, a->a, b->a, err) && !*err && zk_core_eq(m, a->b, b->b, err);
+    break;
+  case CORE_PAPP:
+  case CORE_PATHP:
+    eq = a->argc == b->argc && zk_core_eq(m, a->a, b->a, err) && !*err && zk_core_eq(m, a->b, b->b, err);
+    for (i = 0; eq && !*err && i < a->argc; i++)
+      eq = zk_core_eq(m, a->args[i], b->args[i], err);
+    break;
+  case CORE_OP:
+    eq = a->op == b->op && a->inst == b->inst && a->field == b->field && a->argc == b->argc;
+    for (i = 0; eq && !*err && i < a->argc; i++)
+      eq = zk_core_eq(m, a->args[i], b->args[i], err);
+    break;
+  }
+  m->depth--;
+  return eq;
+}
+
+/* Bottom-up eta contraction matching conv_fun, conv_path, and conv_pair so
+   conv_values-equal closed terms without OP_SYSTEM hash to identical bytes. */
+static const Core *zk_eta_norm(Machine *m, const Core *c) {
+  const Core *na = NULL;
+  const Core *nb = NULL;
+  const Core **nargs = NULL;
+  Core *out;
+  uint32_t i;
+  if (c == NULL)
+    return NULL;
+  if (!spend(m, 1) || !enter(m))
+    return NULL;
+  if (c->a != NULL) {
+    na = zk_eta_norm(m, c->a);
+    if (na == NULL) {
+      m->depth--;
+      return NULL;
+    }
+  }
+  if (c->b != NULL) {
+    nb = zk_eta_norm(m, c->b);
+    if (nb == NULL) {
+      m->depth--;
+      return NULL;
+    }
+  }
+  if (c->argc > 0u) {
+    nargs = arena_alloc(m->arena, ((size_t)c->argc + 1u) * sizeof *nargs);
+    if (nargs == NULL) {
+      oom(m);
+      m->depth--;
+      return NULL;
+    }
+    for (i = 0; i < c->argc; i++) {
+      nargs[i] = zk_eta_norm(m, c->args[i]);
+      if (c->args[i] != NULL && nargs[i] == NULL) {
+        m->depth--;
+        return NULL;
+      }
+    }
+  }
+  if (c->kind == CORE_LAM && nb != NULL && nb->kind == CORE_APP && nb->b != NULL && nb->b->kind == CORE_VAR && nb->b->index == 0u) {
+    int err = 0;
+    int used = zk_core_uses(m, nb->a, 0u, &err);
+    if (err) {
+      m->depth--;
+      return NULL;
+    }
+    if (!used) {
+      const Core *res = zk_core_unshift(m, nb->a, 0u);
+      m->depth--;
+      return res;
+    }
+  }
+  if (c->kind == CORE_PLAM && nb != NULL && nb->kind == CORE_PAPP && nb->b != NULL && nb->b->kind == CORE_VAR && nb->b->index == 0u) {
+    int err = 0;
+    int used = zk_core_uses(m, nb->a, 0u, &err);
+    if (err) {
+      m->depth--;
+      return NULL;
+    }
+    if (!used) {
+      const Core *res = zk_core_unshift(m, nb->a, 0u);
+      m->depth--;
+      return res;
+    }
+  }
+  if (c->kind == CORE_OP && (c->op == OP_PAIR || c->op == OP_PACK) && c->argc == 2u) {
+    Op p0 = c->op == OP_PAIR ? OP_FIRST : OP_WITNESS;
+    Op p1 = c->op == OP_PAIR ? OP_SECOND : OP_PAYLOAD;
+    if (nargs[0] != NULL && nargs[1] != NULL &&
+        nargs[0]->kind == CORE_OP && nargs[0]->op == p0 && nargs[0]->argc == 1u &&
+        nargs[1]->kind == CORE_OP && nargs[1]->op == p1 && nargs[1]->argc == 1u) {
+      int err = 0;
+      int eq = zk_core_eq(m, nargs[0]->args[0], nargs[1]->args[0], &err);
+      if (err) {
+        m->depth--;
+        return NULL;
+      }
+      if (eq) {
+        m->depth--;
+        return nargs[0]->args[0];
+      }
+    }
+  }
+  out = new_core(m, c->kind);
+  if (out == NULL) {
+    m->depth--;
+    return NULL;
+  }
+  *out = *c;
+  out->a = na;
+  out->b = nb;
+  out->args = nargs;
+  m->depth--;
+  return out;
+}
+
+static const Core *zk_quote_canon(Machine *m, uint32_t base, const Value *v, int reject_sys, int *open) {
+  const Core *c = zk_quote_value(m, base, base, v, reject_sys, open);
+  if (c == NULL || *open)
+    return NULL;
+  return reject_sys ? zk_eta_norm(m, c) : c;
+}
+
 const char *op_name(const Machine *m, Op op, uint32_t inst, uint32_t field) {
   if (op == OP_FAMILY)
     return inst < m->family_count ? m->families[inst].name : "?";
@@ -3447,7 +5369,7 @@ static int is_chain(const Value *v) {
 }
 
 static int print_name_taken(const Printer *p, const char *name) {
-  if (strcmp(name, "PathP") == 0 || strcmp(name, "i0") == 0 || strcmp(name, "i1") == 0)
+  if (strcmp(name, "PathP") == 0 || strcmp(name, "i0") == 0 || strcmp(name, "i1") == 0 || strcmp(name, "bytesEmpty") == 0)
     return 1; /* printed path types and interval ends are outside OP_NAMES */
   for (uint32_t i = 0; i < p->name_count; i++)
     if (p->names[i] != NULL && strcmp(p->names[i], name) == 0)
@@ -3719,6 +5641,112 @@ static void print_kmap(Printer *p, const Value *v, int atom) {
 
 /* An operation prints as its name and its arguments. The last argument is
    printed in the loop, so a long list does not nest. */
+/* Slice U2c: bytesEmpty, or 0x and 2 lowercase hex digits for each byte. */
+static void print_bytes_val(Printer *p, const Value *v, int atom) {
+  static const char pb_hex[] = "0123456789abcdef";
+  char pb_two[3];
+  uint64_t len;
+  uint64_t i;
+  if (!bytes_ok(v)) {
+    print_other(p, v, atom);
+    return;
+  }
+  len = v->args[0]->nat;
+  if (len == 0u) {
+    put(p, "bytesEmpty");
+    return;
+  }
+  put(p, "0x");
+  pb_two[2] = '\0';
+  for (i = 0; i < len; i++) {
+    uint64_t byte = bytes_at(v, i);
+    pb_two[0] = pb_hex[byte >> 4];
+    pb_two[1] = pb_hex[byte & 0xfu];
+    put(p, pb_two);
+  }
+}
+
+/* Slice U2d: 0x and minimal lowercase hex digits for a canonical fVal. */
+static void print_f_val(Printer *p, const Value *v, int atom) {
+  char pf_buf[67];
+  if (!f_val_ok(v)) {
+    print_other(p, v, atom);
+    return;
+  }
+  if (val_is(v->args[0], OP_FIELD_BN254)) {
+    uint64_t w[4];
+    Fe fe;
+    w[0] = v->args[1]->nat;
+    w[1] = v->args[2]->nat;
+    w[2] = v->args[3]->nat;
+    w[3] = v->args[4]->nat;
+    (void)fr_from_u64x4(&fe, w);
+    fr_to_hex(pf_buf, &fe);
+  } else {
+    fg_to_hex(pf_buf, v->args[1]->nat);
+  }
+  put(p, pf_buf);
+}
+
+/* Slice U3: 0x and 64 lowercase hex digits for a canonical digestVal or rootVal. */
+static void print_digest_words(Printer *p, const Value *const *words) {
+  static const char pd_hex[] = "0123456789abcdef";
+  char pd_two[3];
+  uint32_t i;
+  uint32_t j;
+  put(p, "0x");
+  pd_two[2] = '\0';
+  for (i = 0; i < 4u; i++) {
+    uint64_t w = words[i]->nat;
+    for (j = 0; j < 8u; j++) {
+      uint64_t byte = (w >> (56u - 8u * j)) & 0xffu;
+      pd_two[0] = pd_hex[byte >> 4];
+      pd_two[1] = pd_hex[byte & 0xfu];
+      put(p, pd_two);
+    }
+  }
+}
+
+static void print_digest_val(Printer *p, const Value *v, int atom) {
+  if (!rec_digest_ok(v, v->op)) {
+    print_other(p, v, atom);
+    return;
+  }
+  print_digest_words(p, v->args + 1u);
+}
+
+static void print_proof_val(Printer *p, const Value *v, int atom) {
+  if (!zk_proof_ok(v)) {
+    print_other(p, v, atom);
+    return;
+  }
+  print_digest_words(p, v->args);
+}
+
+static void print_log_val(Printer *p, const Value *v, int atom) {
+  char pl_num[32];
+  uint32_t pos;
+  if (!rec_log_ok(v)) {
+    print_other(p, v, atom);
+    return;
+  }
+  if (atom)
+    put(p, "(");
+  put(p, "logVal ");
+  put(p, val_is(v->args[0], OP_HASH_SHA256) ? "Sha256 " : "Poseidon2 ");
+  snprintf(pl_num, sizeof pl_num, "%llu", (unsigned long long)v->args[1]->nat);
+  put(p, pl_num);
+  put(p, " [");
+  for (pos = 2u; pos + 3u < v->argc && !p->full; pos += 4u) {
+    if (pos > 2u)
+      put(p, ", ");
+    print_digest_words(p, v->args + pos);
+  }
+  put(p, "]");
+  if (atom)
+    put(p, ")");
+}
+
 static void print_value(Printer *p, const Value *v, int atom) {
   uint32_t open = 0;
   uint32_t i;
@@ -3728,7 +5756,7 @@ static void print_value(Printer *p, const Value *v, int atom) {
     return;
   }
   p->depth++;
-  while (is_chain(v) && !val_is(v, OP_KMAP_OF) && !p->full) {
+  while (is_chain(v) && !val_is(v, OP_KMAP_OF) && !val_is(v, OP_BYTES_VAL) && !val_is(v, OP_F_VAL) && !val_is(v, OP_DIGEST_VAL) && !val_is(v, OP_ROOT_VAL) && !val_is(v, OP_LOG_VAL) && !val_is(v, OP_PROOF_VAL) && !p->full) {
     uint32_t count = v->argc - 1u;
     if (atom) {
       put(p, "(");
@@ -3758,6 +5786,16 @@ static void print_value(Printer *p, const Value *v, int atom) {
   }
   if (val_is(v, OP_KMAP_OF))
     print_kmap(p, v, atom);
+  else if (val_is(v, OP_BYTES_VAL))
+    print_bytes_val(p, v, atom);
+  else if (val_is(v, OP_F_VAL))
+    print_f_val(p, v, atom);
+  else if (val_is(v, OP_DIGEST_VAL) || val_is(v, OP_ROOT_VAL))
+    print_digest_val(p, v, atom);
+  else if (val_is(v, OP_LOG_VAL))
+    print_log_val(p, v, atom);
+  else if (val_is(v, OP_PROOF_VAL))
+    print_proof_val(p, v, atom);
   else
     print_other(p, v, atom);
   for (i = 0; i < open; i++)

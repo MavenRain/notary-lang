@@ -1,0 +1,6 @@
+-- TYPE_MISMATCH: eta-equivalent relations cannot break zkVerify congruence.
+def rel1 : Prod Unit Unit -> Unit -> Type 0 := fun (p : Prod Unit Unit) (_ : Unit) => Path (Prod Unit Unit) p p
+def rel2 : Prod Unit Unit -> Unit -> Type 0 := fun (p : Prod Unit Unit) (_ : Unit) => Path (Prod Unit Unit) (pair (first p) (second p)) p
+def relEq : Path (Prod Unit Unit -> Unit -> Type 0) rel1 rel2 := refl
+def p1 : Proof := zkProve (Prod Unit Unit) Unit rel1 (mkStmt (Prod Unit Unit) (pair unit unit)) (mkWitness Unit unit) refl
+def absurd : Path Bool true false := cong (fun (R : Prod Unit Unit -> Unit -> Type 0) => zkVerify (Prod Unit Unit) Unit R (mkStmt (Prod Unit Unit) (pair unit unit)) p1) relEq

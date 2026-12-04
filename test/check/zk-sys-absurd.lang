@@ -1,0 +1,7 @@
+-- TYPE_MISMATCH: OP_SYSTEM branch order cannot break zkVerify congruence.
+def pub1 : Path S1 base base := fun (i : I) => hcomp S1 (~i \/ i) (fun (j : I) => [ ~i -> base, i -> base ]) base
+def pub2 : Path S1 base base := fun (i : I) => hcomp S1 (~i \/ i) (fun (j : I) => [ i -> base, ~i -> base ]) base
+def eqPub : Path (Path S1 base base) pub1 pub2 := refl
+def rel : Path S1 base base -> Unit -> Type 0 := fun (_ : Path S1 base base) (_ : Unit) => Unit
+def pf1 : Proof := zkProve (Path S1 base base) Unit rel (mkStmt (Path S1 base base) pub1) (mkWitness Unit unit) unit
+def absurd : Path Bool true false := cong (fun (p : Path S1 base base) => zkVerify (Path S1 base base) Unit rel (mkStmt (Path S1 base base) p) pf1) eqPub

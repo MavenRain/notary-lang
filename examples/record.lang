@@ -1,0 +1,166 @@
+-- S4 U3 guest Record: SHA-256 and Poseidon2 O(log n) MMR, RFC 9162 vectors.
+
+-- RFC 9162 leaves 0..7.
+def leaf0 : Bytes 0 := bytesEmpty
+def leaf1 : Bytes 1 := 0x00
+def leaf2 : Bytes 1 := 0x10
+def leaf3 : Bytes 2 := 0x2021
+def leaf4 : Bytes 2 := 0x3031
+def leaf5 : Bytes 4 := 0x40414243
+def leaf6 : Bytes 8 := 0x5051525354555657
+def leaf7 : Bytes 16 := 0x606162636465666768696a6b6c6d6e6f
+
+-- SHA-256 logs 0..8 and their roots.
+def shaLog0 : Log Sha256 := logEmpty Sha256
+def shaLog1 : Log Sha256 := logAppend Sha256 0 shaLog0 leaf0 fits
+def shaLog2 : Log Sha256 := logAppend Sha256 1 shaLog1 leaf1 fits
+def shaLog3 : Log Sha256 := logAppend Sha256 1 shaLog2 leaf2 fits
+def shaLog4 : Log Sha256 := logAppend Sha256 2 shaLog3 leaf3 fits
+def shaLog5 : Log Sha256 := logAppend Sha256 2 shaLog4 leaf4 fits
+def shaLog6 : Log Sha256 := logAppend Sha256 4 shaLog5 leaf5 fits
+def shaLog7 : Log Sha256 := logAppend Sha256 8 shaLog6 leaf6 fits
+def shaLog8 : Log Sha256 := logAppend Sha256 16 shaLog7 leaf7 fits
+
+def shaSize8 : U64 := logSize Sha256 shaLog8
+def shaRoot0 : Root Sha256 := logRoot Sha256 shaLog0
+def shaRoot1 : Root Sha256 := logRoot Sha256 shaLog1
+def shaRoot2 : Root Sha256 := logRoot Sha256 shaLog2
+def shaRoot3 : Root Sha256 := logRoot Sha256 shaLog3
+def shaRoot4 : Root Sha256 := logRoot Sha256 shaLog4
+def shaRoot5 : Root Sha256 := logRoot Sha256 shaLog5
+def shaRoot6 : Root Sha256 := logRoot Sha256 shaLog6
+def shaRoot7 : Root Sha256 := logRoot Sha256 shaLog7
+def shaRoot8 : Root Sha256 := logRoot Sha256 shaLog8
+
+-- Digest/Root conversions, hashLeaf, hashNode, and Path refl laws.
+def shaLeaf0 : Digest Sha256 := hashLeaf Sha256 0 leaf0
+def shaLeaf1 : Digest Sha256 := hashLeaf Sha256 1 leaf1
+def shaNode01 : Digest Sha256 := hashNode Sha256 shaLeaf0 shaLeaf1
+def shaDigestRt : Path Bool (digestEq Sha256 (digestOf Sha256 (digestBytes Sha256 shaLeaf0)) shaLeaf0) true := refl
+def shaRootRt : Path Bool (rootEq Sha256 (rootOf Sha256 (rootBytes Sha256 shaRoot8)) shaRoot8) true := refl
+def shaRoot2Law : Path (Bytes 32) (rootBytes Sha256 shaRoot2) (digestBytes Sha256 shaNode01) := refl
+def shaRoot5Law : Path (Root Sha256) shaRoot5 0x4e3bbb1f7b478dcfe71fb631631519a3bca12c9aefca1612bfce4c13a86264d4 := refl
+
+-- RFC 9162 inclusion proof paths and verifications.
+def shaPath0_8 : FreeMon (Digest Sha256) :=
+  fmCons (Digest Sha256) 0x96a296d224f285c67bee93c30f8a309157f0daa35dc5b87e410b78630a09cfc7
+    (fmCons (Digest Sha256) 0x5f083f0a1a33ca076a95279832580db3e0ef4584bdff1f54c8a360f50de3031e
+      (fmEta (Digest Sha256) 0x6b47aaf29ee3c2af9af889bc1fb9254dabd31177f16232dd6aab035ca39bf6e4))
+
+def shaPath0_8Assoc : FreeMon (Digest Sha256) :=
+  fmMul (Digest Sha256)
+    (fmMul (Digest Sha256)
+      (fmEta (Digest Sha256) 0x96a296d224f285c67bee93c30f8a309157f0daa35dc5b87e410b78630a09cfc7)
+      (fmEta (Digest Sha256) 0x5f083f0a1a33ca076a95279832580db3e0ef4584bdff1f54c8a360f50de3031e))
+    (fmEta (Digest Sha256) 0x6b47aaf29ee3c2af9af889bc1fb9254dabd31177f16232dd6aab035ca39bf6e4)
+
+def shaPath5_8 : FreeMon (Digest Sha256) :=
+  fmCons (Digest Sha256) 0xbc1a0643b12e4d2d7c77918f44e0f4f79a838b6cf9ec5b5c283e1f4d88599e6b
+    (fmCons (Digest Sha256) 0xca854ea128ed050b41b35ffc1b87b8eb2bde461e9e3b5596ece6b9d5975a0ae0
+      (fmEta (Digest Sha256) 0xd37ee418976dd95753c1c73862b9398fa2a2cf9b4ff0fdfe8b30cd95209614b7))
+
+def shaPath2_3 : FreeMon (Digest Sha256) :=
+  fmEta (Digest Sha256) 0xfac54203e7cc696cf0dfcb42c92a1d9dbaf70ad9e621f4bd8d98662f00e3c125
+
+def shaPath1_5 : FreeMon (Digest Sha256) :=
+  fmCons (Digest Sha256) 0x6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d
+    (fmCons (Digest Sha256) 0x5f083f0a1a33ca076a95279832580db3e0ef4584bdff1f54c8a360f50de3031e
+      (fmEta (Digest Sha256) 0xbc1a0643b12e4d2d7c77918f44e0f4f79a838b6cf9ec5b5c283e1f4d88599e6b))
+
+def shaInc0_1 : Bool :=
+  verifyInclusion Sha256 shaRoot1 (mkInclusion Sha256 0 1 (fmUnit (Digest Sha256))) 0 leaf0
+def shaInc0_8 : Bool :=
+  verifyInclusion Sha256 shaRoot8 (mkInclusion Sha256 0 8 shaPath0_8) 0 leaf0
+def shaInc0_8Assoc : Bool :=
+  verifyInclusion Sha256 shaRoot8 (mkInclusion Sha256 0 8 shaPath0_8Assoc) 0 leaf0
+def shaInc5_8 : Bool :=
+  verifyInclusion Sha256 shaRoot8 (mkInclusion Sha256 5 8 shaPath5_8) 4 leaf5
+def shaInc2_3 : Bool :=
+  verifyInclusion Sha256 shaRoot3 (mkInclusion Sha256 2 3 shaPath2_3) 1 leaf2
+def shaInc1_5 : Bool :=
+  verifyInclusion Sha256 shaRoot5 (mkInclusion Sha256 1 5 shaPath1_5) 1 leaf1
+
+-- RFC 9162 consistency proof paths and verifications.
+def shaPath6_8 : FreeMon (Digest Sha256) :=
+  fmCons (Digest Sha256) 0x0ebc5d3437fbe2db158b9f126a1d118e308181031d0a949f8dededebc558ef6a
+    (fmCons (Digest Sha256) 0xca854ea128ed050b41b35ffc1b87b8eb2bde461e9e3b5596ece6b9d5975a0ae0
+      (fmEta (Digest Sha256) 0xd37ee418976dd95753c1c73862b9398fa2a2cf9b4ff0fdfe8b30cd95209614b7))
+
+def shaPath2_5 : FreeMon (Digest Sha256) :=
+  fmCons (Digest Sha256) 0x5f083f0a1a33ca076a95279832580db3e0ef4584bdff1f54c8a360f50de3031e
+    (fmEta (Digest Sha256) 0xbc1a0643b12e4d2d7c77918f44e0f4f79a838b6cf9ec5b5c283e1f4d88599e6b)
+
+def shaPath6_7 : FreeMon (Digest Sha256) :=
+  fmCons (Digest Sha256) 0x0ebc5d3437fbe2db158b9f126a1d118e308181031d0a949f8dededebc558ef6a
+    (fmCons (Digest Sha256) 0xb08693ec2e721597130641e8211e7eedccb4c26413963eee6c1e2ed16ffb1a5f
+      (fmEta (Digest Sha256) 0xd37ee418976dd95753c1c73862b9398fa2a2cf9b4ff0fdfe8b30cd95209614b7))
+
+def shaCon1_1 : Bool :=
+  verifyConsistency Sha256 shaRoot1 shaRoot1 (mkConsistency Sha256 1 1 (fmUnit (Digest Sha256)))
+def shaCon1_8 : Bool :=
+  verifyConsistency Sha256 shaRoot1 shaRoot8 (mkConsistency Sha256 1 8 shaPath0_8)
+def shaCon6_8 : Bool :=
+  verifyConsistency Sha256 shaRoot6 shaRoot8 (mkConsistency Sha256 6 8 shaPath6_8)
+def shaCon2_5 : Bool :=
+  verifyConsistency Sha256 shaRoot2 shaRoot5 (mkConsistency Sha256 2 5 shaPath2_5)
+def shaCon6_7 : Bool :=
+  verifyConsistency Sha256 shaRoot6 shaRoot7 (mkConsistency Sha256 6 7 shaPath6_7)
+
+-- Tampered SHA-256 inclusion and consistency proofs (all must be false).
+def shaBogusRoot : Root Sha256 := 0xabacaba000000000000000000000000000000000000000000060061e00123456
+def shaPath5_8Bad : FreeMon (Digest Sha256) :=
+  fmCons (Digest Sha256) 0xbc1a0643b12e4d2d7c77918f44e0f4f79a838b6cf9ec5b5c283e1f4d88599e63
+    (fmCons (Digest Sha256) 0xca854ea128ed050b41b35ffc1b87b8eb2bde461e9e3b5596ece6b9d5975a0ae0
+      (fmEta (Digest Sha256) 0xd37ee418976dd95753c1c73862b9398fa2a2cf9b4ff0fdfe8b30cd95209614b7))
+
+def shaIncBadLeaf : Bool :=
+  verifyInclusion Sha256 shaRoot8 (mkInclusion Sha256 5 8 shaPath5_8) 2 leaf4
+def shaIncBadSib : Bool :=
+  verifyInclusion Sha256 shaRoot8 (mkInclusion Sha256 5 8 shaPath5_8Bad) 4 leaf5
+def shaIncBadRoot : Bool :=
+  verifyInclusion Sha256 shaBogusRoot (mkInclusion Sha256 5 8 shaPath5_8) 4 leaf5
+def shaIncOob : Bool :=
+  verifyInclusion Sha256 shaRoot8 (mkInclusion Sha256 8 8 shaPath5_8) 4 leaf5
+def shaIncZeroSize : Bool :=
+  verifyInclusion Sha256 shaRoot0 (mkInclusion Sha256 0 0 (fmUnit (Digest Sha256))) 0 leaf0
+def shaConBadSizes : Bool :=
+  verifyConsistency Sha256 shaRoot8 shaRoot6 (mkConsistency Sha256 8 6 shaPath6_8)
+def shaConSwapped : Bool :=
+  verifyConsistency Sha256 shaRoot8 shaRoot6 (mkConsistency Sha256 6 8 shaPath6_8)
+def shaConBadSib : Bool :=
+  verifyConsistency Sha256 shaRoot6 shaRoot8 (mkConsistency Sha256 6 8 shaPath5_8Bad)
+
+-- Poseidon2 mode: empty, append, root, inclusion 0/2, consistency 1/2, and tampered cases.
+def p2Log0 : Log Poseidon2 := logEmpty Poseidon2
+def p2Log1 : Log Poseidon2 := logAppend Poseidon2 0 p2Log0 leaf0 fits
+def p2Log2 : Log Poseidon2 := logAppend Poseidon2 1 p2Log1 leaf1 fits
+def p2Size2 : U64 := logSize Poseidon2 p2Log2
+def p2Leaf0 : Digest Poseidon2 := hashLeaf Poseidon2 0 leaf0
+def p2Leaf1 : Digest Poseidon2 := hashLeaf Poseidon2 1 leaf1
+def p2Root0 : Root Poseidon2 := logRoot Poseidon2 p2Log0
+def p2Root1 : Root Poseidon2 := logRoot Poseidon2 p2Log1
+def p2Root2 : Root Poseidon2 := logRoot Poseidon2 p2Log2
+def p2NodeLaw : Path (Bytes 32) (rootBytes Poseidon2 p2Root2) (digestBytes Poseidon2 (hashNode Poseidon2 p2Leaf0 p2Leaf1)) := refl
+def p2EmptyDiff : Bool := rootEq Poseidon2 p2Root0 p2Root1
+def p2Inc0_2 : Bool :=
+  verifyInclusion Poseidon2 p2Root2 (mkInclusion Poseidon2 0 2 (fmEta (Digest Poseidon2) p2Leaf1)) 0 leaf0
+def p2IncBad : Bool :=
+  verifyInclusion Poseidon2 p2Root2 (mkInclusion Poseidon2 0 2 (fmEta (Digest Poseidon2) p2Leaf1)) 1 leaf1
+def p2Con1_2 : Bool :=
+  verifyConsistency Poseidon2 p2Root1 p2Root2 (mkConsistency Poseidon2 1 2 (fmEta (Digest Poseidon2) p2Leaf1))
+def p2ConBad : Bool :=
+  verifyConsistency Poseidon2 p2Root1 p2Root2 (mkConsistency Poseidon2 1 2 (fmEta (Digest Poseidon2) p2Leaf0))
+def shaConBadRoot1 : Bool :=
+  verifyConsistency Sha256 shaBogusRoot shaRoot8 (mkConsistency Sha256 6 8 shaPath6_8)
+def shaConZeroOk : Bool :=
+  verifyConsistency Sha256 shaRoot0 shaRoot8 (mkConsistency Sha256 0 8 (fmUnit (Digest Sha256)))
+def shaConZeroZeroOk : Bool :=
+  verifyConsistency Sha256 shaRoot0 shaRoot0 (mkConsistency Sha256 0 0 (fmUnit (Digest Sha256)))
+def shaConZeroBadRoot1 : Bool :=
+  verifyConsistency Sha256 shaBogusRoot shaRoot8 (mkConsistency Sha256 0 8 (fmUnit (Digest Sha256)))
+def shaConZeroBadPath : Bool :=
+  verifyConsistency Sha256 shaRoot0 shaRoot8 (mkConsistency Sha256 0 8 (fmEta (Digest Sha256) shaLeaf0))
+def shaConZeroZeroBad : Bool :=
+  verifyConsistency Sha256 shaBogusRoot shaBogusRoot (mkConsistency Sha256 0 0 (fmUnit (Digest Sha256)))
+def p2ShaDiff : Bool :=
+  bytesEq 32 (rootBytes Poseidon2 p2Root0) (rootBytes Sha256 shaRoot0)

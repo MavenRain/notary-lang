@@ -3,6 +3,7 @@
    Checking is bidirectional. A term is checked against an expected type (the
    hint) or its type is inferred. Two types are equal when their normal forms
    are equal (front/eval.c). The checker writes core terms (front/core.h). */
+#include "base/field.h"
 #include "front/check.h"
 #include "front/lexer.h"
 #include "front/parser.h"
@@ -121,6 +122,53 @@ typedef enum {
   RULE_GLUE,
   RULE_GLUE_ELEM,
   RULE_UNGLUE,
+  RULE_BOOL_OP,
+  RULE_U32_OP,
+  RULE_U64_OP,
+  RULE_U64_TO_U32,
+  RULE_FIN_TO_U64,
+  RULE_FIN_OF,
+  RULE_FIN_CMP,
+  RULE_BYTES_TYPE,
+  RULE_BYTES_EMPTY,
+  RULE_BYTES_ZERO,
+  RULE_BYTES_EQ,
+  RULE_BYTES_CONCAT,
+  RULE_BYTES_AT,
+  RULE_SLICE_FITS_TYPE,
+  RULE_SLICE_FITS_OF,
+  RULE_BYTES_SLICE,
+  RULE_F_TYPE,
+  RULE_F_CONST,
+  RULE_F_UN,
+  RULE_F_BIN,
+  RULE_F_INV,
+  RULE_F_EQ,
+  RULE_F_FROM_U64,
+  RULE_F_FROM_BYTES,
+  RULE_F_TO_BYTES,
+  RULE_HASH_TYPE,
+  RULE_DIGEST_OF,
+  RULE_DIGEST_BYTES,
+  RULE_DIGEST_EQ,
+  RULE_HASH_LEAF,
+  RULE_HASH_NODE,
+  RULE_LOG_EMPTY,
+  RULE_LOG_SIZE,
+  RULE_LOG_APPEND,
+  RULE_LOG_ROOT,
+  RULE_MK_PROOF,
+  RULE_VERIFY_INCLUSION,
+  RULE_VERIFY_CONSISTENCY,
+  RULE_ZK_WRAP_TYPE,
+  RULE_ZK_WRAP_MK,
+  RULE_ZK_WRAP_GET,
+  RULE_PROOF_TYPE,
+  RULE_PROOF_BYTES,
+  RULE_PROOF_FROM_BYTES,
+  RULE_PROOF_EQ,
+  RULE_ZK_PROVE,
+  RULE_ZK_VERIFY
 } Rule;
 
 typedef struct {
@@ -141,9 +189,9 @@ static const Builtin BUILTINS[] = {
   {"Sum", 2, RULE_TYPE2, OP_SUM, OP_NAT, 0, VIS_GUEST},
   {"Option", 1, RULE_TYPE1, OP_OPTION, OP_NAT, 0, VIS_GUEST},
   {"List", 1, RULE_TYPE1, OP_LIST, OP_NAT, 0, VIS_CELL},
-  {"Fin", 1, RULE_FIN, OP_FIN, OP_NAT, 0, VIS_INTERNAL},
-  {"finAdd", 3, RULE_FIN_OP, OP_FIN_ADD, OP_FIN, 0, VIS_INTERNAL},
-  {"finNeg", 2, RULE_FIN_OP, OP_FIN_NEG, OP_FIN, 0, VIS_INTERNAL},
+  {"Fin", 1, RULE_FIN, OP_FIN, OP_NAT, 0, VIS_GUEST},
+  {"finAdd", 3, RULE_FIN_OP, OP_FIN_ADD, OP_FIN, 0, VIS_GUEST},
+  {"finNeg", 2, RULE_FIN_OP, OP_FIN_NEG, OP_FIN, 0, VIS_GUEST},
   {"I", 0, RULE_INTERVAL, OP_INTERVAL, OP_NAT, 0, VIS_GUEST},
   {"i0", 0, RULE_IEND, OP_INTERVAL, OP_INTERVAL, 0, VIS_GUEST},
   {"i1", 0, RULE_IEND, OP_INTERVAL, OP_INTERVAL, 1, VIS_GUEST},
@@ -184,11 +232,11 @@ static const Builtin BUILTINS[] = {
   {"unglue", 1, RULE_UNGLUE, OP_UNGLUE, OP_NAT, 0, VIS_GUEST},
   {"natAdd", 3, RULE_NAT_FITS, OP_NAT_ADD, OP_ADD_FITS, 0, VIS_INTERNAL},
   {"natMul", 3, RULE_NAT_FITS, OP_NAT_MUL, OP_MUL_FITS, 0, VIS_INTERNAL},
-  {"AddFits", 2, RULE_FITS_TYPE, OP_ADD_FITS, OP_NAT, 0, VIS_INTERNAL},
-  {"MulFits", 2, RULE_FITS_TYPE, OP_MUL_FITS, OP_NAT, 0, VIS_INTERNAL},
-  {"fits", 0, RULE_FITS, OP_FITS, OP_NAT, 0, VIS_INTERNAL},
-  {"addFits", 2, RULE_FITS_OF, OP_ADD_FITS_OF, OP_ADD_FITS, 0, VIS_INTERNAL},
-  {"mulFits", 2, RULE_FITS_OF, OP_MUL_FITS_OF, OP_MUL_FITS, 0, VIS_INTERNAL},
+  {"AddFits", 2, RULE_FITS_TYPE, OP_ADD_FITS, OP_NAT, 0, VIS_GUEST},
+  {"MulFits", 2, RULE_FITS_TYPE, OP_MUL_FITS, OP_NAT, 0, VIS_GUEST},
+  {"fits", 0, RULE_FITS, OP_FITS, OP_NAT, 0, VIS_GUEST},
+  {"addFits", 2, RULE_FITS_OF, OP_ADD_FITS_OF, OP_ADD_FITS, 0, VIS_GUEST},
+  {"mulFits", 2, RULE_FITS_OF, OP_MUL_FITS_OF, OP_MUL_FITS, 0, VIS_GUEST},
   {"natSub", 2, RULE_NAT2, OP_NAT_SUB, OP_NAT, 0, VIS_INTERNAL},
   {"natEq", 2, RULE_NAT2, OP_NAT_EQ, OP_FLAG, 0, VIS_INTERNAL},
   {"natLe", 2, RULE_NAT2, OP_NAT_LE, OP_FLAG, 0, VIS_INTERNAL},
@@ -199,10 +247,106 @@ static const Builtin BUILTINS[] = {
   {"mapSet", 3, RULE_KMAP_SET, OP_KMAP_SET, OP_KMAP, 0, VIS_INTERNAL},
   {"natDiv", 2, RULE_DIV, OP_NAT_DIV, OP_NAT, 0, VIS_INTERNAL},
   {"natMod", 2, RULE_DIV, OP_NAT_MOD, OP_NAT, 0, VIS_INTERNAL},
-  {"NonZero", 1, RULE_NONZERO, OP_NONZERO, OP_NAT, 0, VIS_INTERNAL},
-  {"nonZero", 1, RULE_NONZERO_OF, OP_NONZERO_OF, OP_OPTION, 0, VIS_INTERNAL},
-  {"nonZeroValue", 1, RULE_NONZERO_VALUE, OP_NONZERO_VALUE, OP_NAT, 0, VIS_INTERNAL},
+  {"NonZero", 1, RULE_NONZERO, OP_NONZERO, OP_NAT, 0, VIS_GUEST},
+  {"nonZero", 1, RULE_NONZERO_OF, OP_NONZERO_OF, OP_OPTION, 0, VIS_GUEST},
+  {"nonZeroValue", 1, RULE_NONZERO_VALUE, OP_NONZERO_VALUE, OP_NAT, 0, VIS_GUEST},
   {"len", 2, RULE_LEN, OP_FM_LEN, OP_NAT, 0, VIS_GUEST},
+  /* S4 U2b: Bool, U32, and U64 (VIS_GUEST). */
+  {"Bool", 0, RULE_TYPE0, OP_BOOL, OP_NAT, 0, VIS_GUEST},
+  {"true", 0, RULE_VALUE0, OP_TRUE, OP_BOOL, 0, VIS_GUEST},
+  {"false", 0, RULE_VALUE0, OP_FALSE, OP_BOOL, 0, VIS_GUEST},
+  {"boolIf", 3, RULE_FLAG_IF, OP_BOOL_IF, OP_BOOL, 0, VIS_GUEST},
+  {"boolNot", 1, RULE_BOOL_OP, OP_BOOL_NOT, OP_BOOL, 0, VIS_GUEST},
+  {"boolAnd", 2, RULE_BOOL_OP, OP_BOOL_AND, OP_BOOL, 0, VIS_GUEST},
+  {"boolOr", 2, RULE_BOOL_OP, OP_BOOL_OR, OP_BOOL, 0, VIS_GUEST},
+  {"boolXor", 2, RULE_BOOL_OP, OP_BOOL_XOR, OP_BOOL, 0, VIS_GUEST},
+  {"boolEq", 2, RULE_BOOL_OP, OP_BOOL_EQ, OP_BOOL, 0, VIS_GUEST},
+  {"U32", 0, RULE_TYPE0, OP_U32, OP_NAT, 0, VIS_GUEST},
+  {"U64", 0, RULE_TYPE0, OP_U64, OP_NAT, 0, VIS_GUEST},
+  {"u32Add", 3, RULE_NAT_FITS, OP_U32_ADD, OP_ADD_FITS, 1, VIS_GUEST},
+  {"u32Mul", 3, RULE_NAT_FITS, OP_U32_MUL, OP_MUL_FITS, 1, VIS_GUEST},
+  {"u32Sub", 2, RULE_U32_OP, OP_U32_SUB, OP_U32, 0, VIS_GUEST},
+  {"u32Div", 2, RULE_DIV, OP_U32_DIV, OP_U32, 0, VIS_GUEST},
+  {"u32Mod", 2, RULE_DIV, OP_U32_MOD, OP_U32, 0, VIS_GUEST},
+  {"u32Eq", 2, RULE_U32_OP, OP_U32_EQ, OP_BOOL, 0, VIS_GUEST},
+  {"u32Le", 2, RULE_U32_OP, OP_U32_LE, OP_BOOL, 0, VIS_GUEST},
+  {"u32Lt", 2, RULE_U32_OP, OP_U32_LT, OP_BOOL, 0, VIS_GUEST},
+  {"u32ToU64", 1, RULE_U32_OP, OP_U32_TO_U64, OP_U64, 0, VIS_GUEST},
+  {"u64ToU32", 1, RULE_U64_TO_U32, OP_U64_TO_U32, OP_OPTION, 0, VIS_GUEST},
+  {"u64Add", 3, RULE_NAT_FITS, OP_U64_ADD, OP_ADD_FITS, 2, VIS_GUEST},
+  {"u64Mul", 3, RULE_NAT_FITS, OP_U64_MUL, OP_MUL_FITS, 2, VIS_GUEST},
+  {"u64Sub", 2, RULE_U64_OP, OP_U64_SUB, OP_U64, 0, VIS_GUEST},
+  {"u64Div", 2, RULE_DIV, OP_U64_DIV, OP_U64, 0, VIS_GUEST},
+  {"u64Mod", 2, RULE_DIV, OP_U64_MOD, OP_U64, 0, VIS_GUEST},
+  {"u64Eq", 2, RULE_U64_OP, OP_U64_EQ, OP_BOOL, 0, VIS_GUEST},
+  {"u64Le", 2, RULE_U64_OP, OP_U64_LE, OP_BOOL, 0, VIS_GUEST},
+  {"u64Lt", 2, RULE_U64_OP, OP_U64_LT, OP_BOOL, 0, VIS_GUEST},
+  {"Bytes", 1, RULE_BYTES_TYPE, OP_BYTES, OP_NAT, 0, VIS_GUEST},
+  {"bytesEmpty", 0, RULE_BYTES_EMPTY, OP_BYTES_VAL, OP_BYTES, 0, VIS_GUEST},
+  {"bytesZero", 1, RULE_BYTES_ZERO, OP_BYTES_ZERO, OP_BYTES, 0, VIS_GUEST},
+  {"bytesEq", 3, RULE_BYTES_EQ, OP_BYTES_EQ, OP_BOOL, 0, VIS_GUEST},
+  {"bytesConcat", 5, RULE_BYTES_CONCAT, OP_BYTES_CONCAT, OP_BYTES, 0, VIS_GUEST},
+  {"bytesAt", 3, RULE_BYTES_AT, OP_BYTES_AT, OP_U32, 0, VIS_GUEST},
+  {"SliceFits", 3, RULE_SLICE_FITS_TYPE, OP_SLICE_FITS, OP_NAT, 0, VIS_GUEST},
+  {"sliceFits", 3, RULE_SLICE_FITS_OF, OP_SLICE_FITS_OF, OP_SLICE_FITS, 0, VIS_GUEST},
+  {"bytesSlice", 5, RULE_BYTES_SLICE, OP_BYTES_SLICE, OP_BYTES, 0, VIS_GUEST},
+  {"finToU64", 2, RULE_FIN_TO_U64, OP_FIN_TO_U64, OP_U64, 0, VIS_GUEST},
+  {"finOf", 2, RULE_FIN_OF, OP_FIN_OF, OP_OPTION, 0, VIS_GUEST},
+  {"finEq", 3, RULE_FIN_CMP, OP_FIN_EQ, OP_BOOL, 0, VIS_GUEST},
+  {"finLt", 3, RULE_FIN_CMP, OP_FIN_LT, OP_BOOL, 0, VIS_GUEST},
+  {"FieldId", 0, RULE_TYPE0, OP_FIELD_ID, OP_NAT, 0, VIS_GUEST},
+  {"BN254", 0, RULE_VALUE0, OP_FIELD_BN254, OP_FIELD_ID, 0, VIS_GUEST},
+  {"Goldilocks", 0, RULE_VALUE0, OP_FIELD_GOLDILOCKS, OP_FIELD_ID, 0, VIS_GUEST},
+  {"F", 1, RULE_F_TYPE, OP_F, OP_NAT, 0, VIS_GUEST},
+  {"fZero", 1, RULE_F_CONST, OP_F_ZERO, OP_F, 0, VIS_GUEST},
+  {"fOne", 1, RULE_F_CONST, OP_F_ONE, OP_F, 0, VIS_GUEST},
+  {"fAdd", 3, RULE_F_BIN, OP_F_ADD, OP_F, 0, VIS_GUEST},
+  {"fSub", 3, RULE_F_BIN, OP_F_SUB, OP_F, 0, VIS_GUEST},
+  {"fMul", 3, RULE_F_BIN, OP_F_MUL, OP_F, 0, VIS_GUEST},
+  {"fNeg", 2, RULE_F_UN, OP_F_NEG, OP_F, 0, VIS_GUEST},
+  {"fInv", 2, RULE_F_INV, OP_F_INV, OP_F, 0, VIS_GUEST},
+  {"fEq", 3, RULE_F_EQ, OP_F_EQ, OP_BOOL, 0, VIS_GUEST},
+  {"fFromU64", 2, RULE_F_FROM_U64, OP_F_FROM_U64, OP_F, 0, VIS_GUEST},
+  {"fFromBytes", 2, RULE_F_FROM_BYTES, OP_F_FROM_BYTES, OP_OPTION, 0, VIS_GUEST},
+  {"fToBytes", 2, RULE_F_TO_BYTES, OP_F_TO_BYTES, OP_BYTES, 0, VIS_GUEST},
+  /* S4 U3: Record (SHA-256 and Poseidon2 O(log n) MMR, RFC 9162). */
+  {"HashId", 0, RULE_TYPE0, OP_HASH_ID, OP_NAT, 0, VIS_GUEST},
+  {"Sha256", 0, RULE_VALUE0, OP_HASH_SHA256, OP_HASH_ID, 0, VIS_GUEST},
+  {"Poseidon2", 0, RULE_VALUE0, OP_HASH_POSEIDON2, OP_HASH_ID, 0, VIS_GUEST},
+  {"Digest", 1, RULE_HASH_TYPE, OP_DIGEST, OP_NAT, 0, VIS_GUEST},
+  {"Root", 1, RULE_HASH_TYPE, OP_ROOT, OP_NAT, 0, VIS_GUEST},
+  {"Log", 1, RULE_HASH_TYPE, OP_LOG, OP_NAT, 0, VIS_GUEST},
+  {"Inclusion", 1, RULE_HASH_TYPE, OP_INCLUSION, OP_NAT, 0, VIS_GUEST},
+  {"Consistency", 1, RULE_HASH_TYPE, OP_CONSISTENCY, OP_NAT, 0, VIS_GUEST},
+  {"digestOf", 2, RULE_DIGEST_OF, OP_DIGEST_OF, OP_DIGEST, 0, VIS_GUEST},
+  {"digestBytes", 2, RULE_DIGEST_BYTES, OP_DIGEST_BYTES, OP_DIGEST, 0, VIS_GUEST},
+  {"digestEq", 3, RULE_DIGEST_EQ, OP_DIGEST_EQ, OP_DIGEST, 0, VIS_GUEST},
+  {"rootOf", 2, RULE_DIGEST_OF, OP_ROOT_OF, OP_ROOT, 0, VIS_GUEST},
+  {"rootBytes", 2, RULE_DIGEST_BYTES, OP_ROOT_BYTES, OP_ROOT, 0, VIS_GUEST},
+  {"rootEq", 3, RULE_DIGEST_EQ, OP_ROOT_EQ, OP_ROOT, 0, VIS_GUEST},
+  {"hashLeaf", 3, RULE_HASH_LEAF, OP_HASH_LEAF, OP_DIGEST, 0, VIS_GUEST},
+  {"hashNode", 3, RULE_HASH_NODE, OP_HASH_NODE, OP_DIGEST, 0, VIS_GUEST},
+  {"logEmpty", 1, RULE_LOG_EMPTY, OP_LOG_EMPTY, OP_LOG, 0, VIS_GUEST},
+  {"logSize", 2, RULE_LOG_SIZE, OP_LOG_SIZE, OP_U64, 0, VIS_GUEST},
+  {"logAppend", 5, RULE_LOG_APPEND, OP_LOG_APPEND, OP_LOG, 0, VIS_GUEST},
+  {"logRoot", 2, RULE_LOG_ROOT, OP_LOG_ROOT, OP_ROOT, 0, VIS_GUEST},
+  {"mkInclusion", 4, RULE_MK_PROOF, OP_INCLUSION_VAL, OP_INCLUSION, 0, VIS_GUEST},
+  {"mkConsistency", 4, RULE_MK_PROOF, OP_CONSISTENCY_VAL, OP_CONSISTENCY, 0, VIS_GUEST},
+  {"verifyInclusion", 5, RULE_VERIFY_INCLUSION, OP_VERIFY_INCLUSION, OP_BOOL, 0, VIS_GUEST},
+  {"verifyConsistency", 4, RULE_VERIFY_CONSISTENCY, OP_VERIFY_CONSISTENCY, OP_BOOL, 0, VIS_GUEST},
+  /* S4 U4: ZK check and eval (statement-bound Poseidon2 witness-hiding). */
+  {"Stmt", 1, RULE_ZK_WRAP_TYPE, OP_STMT, OP_NAT, 0, VIS_GUEST},
+  {"mkStmt", 2, RULE_ZK_WRAP_MK, OP_STMT_VAL, OP_STMT, 0, VIS_GUEST},
+  {"stmtPub", 2, RULE_ZK_WRAP_GET, OP_STMT_PUB, OP_STMT, 0, VIS_GUEST},
+  {"Witness", 1, RULE_ZK_WRAP_TYPE, OP_ZK_WITNESS, OP_NAT, 0, VIS_GUEST},
+  {"mkWitness", 2, RULE_ZK_WRAP_MK, OP_WITNESS_VAL, OP_ZK_WITNESS, 0, VIS_GUEST},
+  {"witnessVal", 2, RULE_ZK_WRAP_GET, OP_WITNESS_GET, OP_ZK_WITNESS, 0, VIS_GUEST},
+  {"Proof", 0, RULE_PROOF_TYPE, OP_PROOF, OP_NAT, 0, VIS_GUEST},
+  {"proofBytes", 1, RULE_PROOF_BYTES, OP_PROOF_BYTES, OP_BYTES, 0, VIS_GUEST},
+  {"proofFromBytes", 1, RULE_PROOF_FROM_BYTES, OP_PROOF_FROM_BYTES, OP_PROOF, 0, VIS_GUEST},
+  {"proofEq", 2, RULE_PROOF_EQ, OP_PROOF_EQ, OP_BOOL, 0, VIS_GUEST},
+  {"zkProve", 6, RULE_ZK_PROVE, OP_ZK_PROVE, OP_PROOF, 0, VIS_GUEST},
+  {"zkVerify", 5, RULE_ZK_VERIFY, OP_ZK_VERIFY, OP_BOOL, 0, VIS_GUEST},
 };
 
 #define BUILTIN_COUNT ((uint32_t)(sizeof BUILTINS / sizeof BUILTINS[0]))
@@ -211,7 +355,7 @@ static const Builtin BUILTINS[] = {
    reserved because proof irrelevance is prohibited (orbit-lang S1
    ruling): no declaration can give a type the name of a Prop-like
    universe. */
-static const char *const RESERVED[] = {"Bool", "Text", "Prop", "SProp"};
+static const char *const RESERVED[] = {"Text", "Prop", "SProp"};
 
 /* Time words: no declaration can take one and no name can use
    one (REFUSE_TIME). A program counts operations instead. */
@@ -542,6 +686,23 @@ static const Core *try_infer(Checker *c, const Term *t, const Value **type) {
   return k;
 }
 
+static int diag_is_fatal(const Diag *d) {
+  return d != NULL && d->set && d->code != NULL &&
+         (strcmp(d->code, "OOM") == 0 || strcmp(d->code, "EVAL_FUEL") == 0 || strcmp(d->code, "EVAL_DEPTH") == 0);
+}
+
+/* Like try_infer, also recording the first failure diagnostic in *ERR. */
+static const Core *try_infer_diag(Checker *c, const Term *t, const Value **type, Diag *err) {
+  Diag saved = *c->m->diag;
+  const Core *k = infer(c, t, type);
+  if (k == NULL) {
+    if (err != NULL && !err->set && c->m->diag->set)
+      *err = *c->m->diag;
+    *c->m->diag = saved;
+  }
+  return k;
+}
+
 static const Core *check_type(Checker *c, const Term *t, uint64_t *level) {
   const Value *type = NULL;
   const Core *k = infer(c, t, &type);
@@ -773,10 +934,91 @@ static const Core *rule_refl(Call *k) {
   return core_bind(c, CORE_PLAM, "_", NULL, quote_value(c->m, c->level + 1u, e->args[0]));
 }
 
+static int guest(const Checker *c);
+
+static int is_builtin_var(const Checker *c, const Term *t, const char *name) {
+  return t != NULL && t->kind == TERM_VAR && strcmp(t->name, name) == 0 &&
+         find_local(c, name) == NULL && find_def(c->m, name) == NO_DEF;
+}
+
+/* Bidirectional pair fallback for first/second when the outer expected type
+   WANT supplies one component of a pair or boolIf/flagIf of pairs. */
+static const Core *check_pair_part(Checker *c, const Term *t, uint32_t part, const Value *want, const Value **pt) {
+  if (t == NULL || want == NULL)
+    return NULL;
+  if (t->kind == TERM_APP && t->left->kind == TERM_APP && is_builtin_var(c, t->left->left, "pair")) {
+    const Term *ta = t->left->right;
+    const Term *tb = t->right;
+    const Value *at = NULL;
+    const Value *bt = NULL;
+    const Core *a = part == 0u ? check(c, ta, want) : infer(c, ta, &at);
+    const Core *b;
+    if (a == NULL)
+      return NULL;
+    if (part == 0u)
+      at = want;
+    b = part == 1u ? check(c, tb, want) : infer(c, tb, &bt);
+    if (b == NULL)
+      return NULL;
+    if (part == 1u)
+      bt = want;
+    *pt = tyop(c, OP_PROD, 2, at, bt, NULL);
+    return op3(c, OP_PAIR, 0, 2, a, b, NULL);
+  }
+  if (t->kind == TERM_APP && t->left->kind == TERM_APP && t->left->left->kind == TERM_APP) {
+    const Term *hd = t->left->left->left;
+    int is_bool = is_builtin_var(c, hd, "boolIf");
+    int is_flag = !is_bool && is_builtin_var(c, hd, "flagIf");
+    if (is_bool || (is_flag && !guest(c))) {
+      const Core *cond = check(c, t->left->left->right, tyop(c, is_bool ? OP_BOOL : OP_FLAG, 0, NULL, NULL, NULL));
+      const Value *bt = NULL;
+      const Core *a;
+      const Core *b;
+      if (cond == NULL)
+        return NULL;
+      a = check_pair_part(c, t->left->right, part, want, &bt);
+      if (a != NULL && bt != NULL) {
+        b = check(c, t->right, bt);
+        if (b == NULL)
+          return NULL;
+        *pt = bt;
+        return op3(c, is_bool ? OP_BOOL_IF : OP_FLAG_IF, 0, 3, cond, a, b);
+      }
+      {
+        Diag saved = *c->m->diag;
+        b = check_pair_part(c, t->right, part, want, &bt);
+        if (b != NULL && bt != NULL) {
+          *c->m->diag = saved;
+          a = check(c, t->left->right, bt);
+          if (a == NULL)
+            return NULL;
+          *pt = bt;
+          return op3(c, is_bool ? OP_BOOL_IF : OP_FLAG_IF, 0, 3, cond, a, b);
+        }
+        *c->m->diag = saved;
+      }
+    }
+  }
+  return NULL;
+}
+
 static const Core *rule_part(Call *k) {
   Checker *c = k->c;
   const Value *pt = NULL;
-  const Core *p = infer(c, k->args[0], &pt);
+  const Core *p;
+  if (k->hint != NULL) {
+    Diag saved = *c->m->diag;
+    p = try_infer(c, k->args[0], &pt);
+    if (p == NULL) {
+      p = check_pair_part(c, k->args[0], k->b->part, k->hint, &pt);
+      if (p == NULL) {
+        *c->m->diag = saved;
+        p = infer(c, k->args[0], &pt);
+      }
+    }
+  } else {
+    p = infer(c, k->args[0], &pt);
+  }
   if (p == NULL)
     return NULL;
   if (!val_is(pt, OP_PROD))
@@ -804,9 +1046,20 @@ static const Core *rule_either(Call *k) {
   Checker *c = k->c;
   const Value *st = NULL;
   const Value *res = NULL;
-  const Core *s = infer(c, k->args[2], &st);
+  const Core *s = try_infer(c, k->args[2], &st);
   const Core *f;
   const Core *g;
+  if (s == NULL) {
+    const Value *ft = NULL;
+    const Value *gt = NULL;
+    if (try_infer(c, k->args[0], &ft) != NULL && ft != NULL && ft->kind == VAL_PI &&
+        try_infer(c, k->args[1], &gt) != NULL && gt != NULL && gt->kind == VAL_PI) {
+      st = tyop(c, OP_SUM, 2, ft->dom, gt->dom, NULL);
+      s = check(c, k->args[2], st);
+    } else {
+      s = infer(c, k->args[2], &st);
+    }
+  }
   if (s == NULL)
     return NULL;
   if (!val_is(st, OP_SUM))
@@ -822,9 +1075,23 @@ static const Core *rule_option(Call *k) {
   Checker *c = k->c;
   const Value *ot = NULL;
   const Value *res = k->hint;
-  const Core *o = infer(c, k->args[2], &ot);
+  const Core *o = try_infer(c, k->args[2], &ot);
   const Core *z;
   const Core *f;
+  if (o == NULL) {
+    const Value *ft = NULL;
+    if (try_infer(c, k->args[1], &ft) != NULL && ft != NULL && ft->kind == VAL_PI) {
+      ot = tyop(c, OP_OPTION, 1, ft->dom, NULL, NULL);
+      o = check(c, k->args[2], ot);
+    } else if (res != NULL && k->args[1]->kind == TERM_LAM && k->args[1]->left == NULL &&
+               k->args[1]->right != NULL && k->args[1]->right->kind == TERM_VAR &&
+               strcmp(k->args[1]->right->name, k->args[1]->name) == 0) {
+      ot = tyop(c, OP_OPTION, 1, res, NULL, NULL);
+      o = check(c, k->args[2], ot);
+    } else {
+      o = infer(c, k->args[2], &ot);
+    }
+  }
   if (o == NULL)
     return NULL;
   if (!val_is(ot, OP_OPTION))
@@ -2185,150 +2452,933 @@ static const Core *rule_len(Call *k) {
   return args[1] == NULL ? NULL : core_op(c, OP_FM_LEN, 0, 0, args, 2);
 }
 
-/* Fin n: n : Nat, Fin n : Type 0. */
+static int guest(const Checker *c);
+
+/* The bound n of Fin n (S4 U2c): n : U64 in a guest program. In --kit,
+   hex and U64-inferred bounds check as U64; otherwise Nat is tried first
+   and U64 is tried as a fallback so --kit remains a superset of guest mode. */
+static const Core *check_fin_bound(Checker *c, const Term *t) {
+  const Value *u64 = tyop(c, OP_U64, 0, NULL, NULL, NULL);
+  const Value *nt = NULL;
+  const Core *n;
+  Diag nat_err;
+  Diag saved;
+  if (guest(c) || t->kind == TERM_HEX)
+    return check(c, t, u64);
+  n = try_infer(c, t, &nt);
+  if (n != NULL && val_is(nt, OP_U64))
+    return n;
+  saved = *c->m->diag;
+  n = check(c, t, nat_type(c));
+  if (n != NULL)
+    return n;
+  nat_err = *c->m->diag;
+  if (diag_is_fatal(&nat_err))
+    return NULL;
+  *c->m->diag = saved;
+  n = check(c, t, u64);
+  if (n != NULL)
+    return n;
+  *c->m->diag = nat_err;
+  return NULL;
+}
+
+/* Fin n: n via check_fin_bound, Fin n : Type 0. */
 static const Core *rule_fin(Call *k) {
-  const Core *n = check(k->c, k->args[0], nat_type(k->c));
+  const Core *n = check_fin_bound(k->c, k->args[0]);
   k->type = val_univ(k->c->m, 0);
   return op3(k->c, OP_FIN, 0, 1, n, NULL, NULL);
 }
 
-/* finAdd n a b, finNeg n a: n : Nat, each other argument : Fin n, the
-   result : Fin n. */
+/* The type Fin n for the checked bound N, or NULL. */
+static const Value *fin_of_bound(Checker *c, const Core *n) {
+  return n == NULL ? NULL : tyop(c, OP_FIN, 1, here(c, n), NULL, NULL);
+}
+
+/* finToU64 n x: x : Fin n, result U64. finOf n x: x : U64, result
+   Option (Fin n). */
+static const Core *rule_fin_conv(Call *k, int to_u64) {
+  Checker *c = k->c;
+  const Value *u64 = tyop(c, OP_U64, 0, NULL, NULL, NULL);
+  const Core *n = check_fin_bound(c, k->args[0]);
+  const Value *fin = fin_of_bound(c, n);
+  const Core *x = fin == NULL ? NULL : check(c, k->args[1], to_u64 ? fin : u64);
+  k->type = to_u64 ? u64 : (fin == NULL ? NULL : tyop(c, OP_OPTION, 1, fin, NULL, NULL));
+  return op3(c, k->b->op, 0, 2, n, x, NULL);
+}
+
+/* finEq n a b, finLt n a b: a b : Fin n, result Bool. */
+static const Core *rule_fin_cmp(Call *k) {
+  Checker *c = k->c;
+  const Core *n = check_fin_bound(c, k->args[0]);
+  const Value *fin = fin_of_bound(c, n);
+  const Core *x = fin == NULL ? NULL : check(c, k->args[1], fin);
+  const Core *y = x == NULL ? NULL : check(c, k->args[2], fin);
+  k->type = tyop(c, OP_BOOL, 0, NULL, NULL, NULL);
+  return op3(c, k->b->op, 0, 3, n, x, y);
+}
+
+/* A U64 operand of a Bytes word. */
+static const Core *check_u64(Checker *c, const Term *t) {
+  return check(c, t, tyop(c, OP_U64, 0, NULL, NULL, NULL));
+}
+
+/* BYTES_RANGE when the checked length N is a literal above BYTES_MAX. */
+static const Core *bytes_len_ok(Checker *c, const Core *n) {
+  const Value *v = n == NULL ? NULL : here(c, n);
+  if (v == NULL)
+    return NULL;
+  if (v->kind == VAL_NAT && v->nat > BYTES_MAX)
+    return nul(FAIL(c, "BYTES_RANGE", "Bytes %llu is longer than the %u byte bound", (unsigned long long)v->nat, BYTES_MAX));
+  return n;
+}
+
+/* The type Bytes n for the checked length N, or NULL. */
+static const Value *bytes_of_len(Checker *c, const Core *n) {
+  return n == NULL ? NULL : tyop(c, OP_BYTES, 1, here(c, n), NULL, NULL);
+}
+
+/* Bytes n: n : U64 (a literal n <= BYTES_MAX), Bytes n : Type 0. */
+static const Core *rule_bytes_type(Call *k) {
+  const Core *n = bytes_len_ok(k->c, check_u64(k->c, k->args[0]));
+  k->type = val_univ(k->c->m, 0);
+  return op3(k->c, OP_BYTES, 0, 1, n, NULL, NULL);
+}
+
+/* bytesEmpty : Bytes 0, the canonical bytesVal 0. */
+static const Core *rule_bytes_empty(Call *k) {
+  Checker *c = k->c;
+  k->type = tyop(c, OP_BYTES, 1, val_nat(c->m, 0), NULL, NULL);
+  return op3(c, OP_BYTES_VAL, 0, 1, core_leaf(c, CORE_NAT, 0), NULL, NULL);
+}
+
+/* bytesZero n : Bytes n. Requires a statically known length <= BYTES_MAX so
+   checked programs cannot fail at run time with BYTES_RANGE. */
+static const Core *rule_bytes_zero(Call *k) {
+  Checker *c = k->c;
+  const Core *n = check_u64(c, k->args[0]);
+  const Value *v = n == NULL ? NULL : here(c, n);
+  if (v == NULL)
+    return NULL;
+  if (v->kind != VAL_NAT)
+    return nul(FAIL(c, "BYTES_RANGE", "bytesZero needs a known length of at most %u bytes", BYTES_MAX));
+  if (v->nat > BYTES_MAX)
+    return nul(FAIL(c, "BYTES_RANGE", "bytesZero of %llu bytes is above the %u byte bound", (unsigned long long)v->nat, BYTES_MAX));
+  k->type = bytes_of_len(c, n);
+  return op3(c, OP_BYTES_ZERO, 0, 1, n, NULL, NULL);
+}
+
+/* bytesEq n a b: a b : Bytes n, result Bool. */
+static const Core *rule_bytes_eq(Call *k) {
+  Checker *c = k->c;
+  const Core *n = bytes_len_ok(c, check_u64(c, k->args[0]));
+  const Value *bt = bytes_of_len(c, n);
+  const Core *x = bt == NULL ? NULL : check(c, k->args[1], bt);
+  const Core *y = x == NULL ? NULL : check(c, k->args[2], bt);
+  k->type = tyop(c, OP_BOOL, 0, NULL, NULL, NULL);
+  return op3(c, OP_BYTES_EQ, 0, 3, n, x, y);
+}
+
+/* bytesConcat m n w a b: w : AddFits U64 m n, a : Bytes m, b : Bytes n,
+   result Bytes (u64Add m n w). Requires statically known lengths with
+   m + n <= BYTES_MAX so checked programs cannot trap with BYTES_RANGE. */
+static const Core *rule_bytes_concat(Call *k) {
+  Checker *c = k->c;
+  const Value *u64 = tyop(c, OP_U64, 0, NULL, NULL, NULL);
+  const Core *args[5];
+  const Value *mv;
+  const Value *nv;
+  const Value *wt;
+  args[0] = check_u64(c, k->args[0]);
+  args[1] = args[0] == NULL ? NULL : check_u64(c, k->args[1]);
+  mv = args[1] == NULL ? NULL : here(c, args[0]);
+  nv = mv == NULL ? NULL : here(c, args[1]);
+  wt = nv == NULL ? NULL : tyop(c, OP_ADD_FITS, 3, u64, mv, nv);
+  args[2] = wt == NULL ? NULL : check(c, k->args[2], wt);
+  args[3] = args[2] == NULL ? NULL : check(c, k->args[3], tyop(c, OP_BYTES, 1, mv, NULL, NULL));
+  args[4] = args[3] == NULL ? NULL : check(c, k->args[4], tyop(c, OP_BYTES, 1, nv, NULL, NULL));
+  if (args[4] == NULL)
+    return NULL;
+  if (mv->kind != VAL_NAT || nv->kind != VAL_NAT)
+    return nul(FAIL(c, "BYTES_RANGE", "bytesConcat needs known lengths with sum at most %u bytes", BYTES_MAX));
+  if (mv->nat > BYTES_MAX || nv->nat > BYTES_MAX - mv->nat)
+    return nul(FAIL(c, "BYTES_RANGE", "bytesConcat length exceeds the %u byte bound", BYTES_MAX));
+  k->type = bytes_of_len(c, op3(c, OP_U64_ADD, 0, 3, args[0], args[1], args[2]));
+  return core_op(c, OP_BYTES_CONCAT, 0, 0, args, 5);
+}
+
+/* bytesAt n b i: b : Bytes n, i : Fin n, result U32 (a byte 0..255). */
+static const Core *rule_bytes_at(Call *k) {
+  Checker *c = k->c;
+  const Core *n = bytes_len_ok(c, check_u64(c, k->args[0]));
+  const Value *bt = bytes_of_len(c, n);
+  const Core *b = bt == NULL ? NULL : check(c, k->args[1], bt);
+  const Core *i = b == NULL ? NULL : check(c, k->args[2], fin_of_bound(c, n));
+  k->type = tyop(c, OP_U32, 0, NULL, NULL, NULL);
+  return op3(c, OP_BYTES_AT, 0, 3, n, b, i);
+}
+
+/* The checked n start len of SliceFits / sliceFits / bytesSlice, and the
+   type SliceFits n start len, or NULL. */
+static const Value *slice_fits_args(Call *k, const Core **n, const Core **s, const Core **l) {
+  Checker *c = k->c;
+  const Value *nv;
+  const Value *sv;
+  const Value *lv;
+  *n = check_u64(c, k->args[0]);
+  *s = *n == NULL ? NULL : check_u64(c, k->args[1]);
+  *l = *s == NULL ? NULL : check_u64(c, k->args[2]);
+  nv = *l == NULL ? NULL : here(c, *n);
+  sv = nv == NULL ? NULL : here(c, *s);
+  lv = sv == NULL ? NULL : here(c, *l);
+  return lv == NULL ? NULL : tyop(c, OP_SLICE_FITS, 3, nv, sv, lv);
+}
+
+/* SliceFits n start len : Type 0. sliceFits n start len : Option
+   (SliceFits n start len). */
+static const Core *rule_slice_fits(Call *k, int of) {
+  Checker *c = k->c;
+  const Core *n = NULL;
+  const Core *s = NULL;
+  const Core *l = NULL;
+  const Value *t = slice_fits_args(k, &n, &s, &l);
+  if (t == NULL)
+    return NULL;
+  k->type = of ? tyop(c, OP_OPTION, 1, t, NULL, NULL) : val_univ(c->m, 0);
+  return op3(c, k->b->op, 0, 3, n, s, l);
+}
+
+/* bytesSlice n start len w b: w : SliceFits n start len, b : Bytes n,
+   result Bytes len. */
+static const Core *rule_bytes_slice(Call *k) {
+  Checker *c = k->c;
+  const Core *args[5] = {NULL, NULL, NULL, NULL, NULL};
+  const Value *t = slice_fits_args(k, &args[0], &args[1], &args[2]);
+  if (t == NULL || bytes_len_ok(c, args[0]) == NULL || bytes_len_ok(c, args[2]) == NULL)
+    return NULL;
+  args[3] = check(c, k->args[3], t);
+  args[4] = args[3] == NULL ? NULL : check(c, k->args[4], bytes_of_len(c, args[0]));
+  if (args[4] == NULL)
+    return NULL;
+  k->type = bytes_of_len(c, args[2]);
+  return core_op(c, OP_BYTES_SLICE, 0, 0, args, 5);
+}
+
+/* finAdd n a b, finNeg n a: n via check_fin_bound, each other argument
+   : Fin n, the result : Fin n. */
 static const Core *rule_fin_op(Call *k) {
   Checker *c = k->c;
-  const Core *n = check(c, k->args[0], nat_type(c));
-  const Value *fin = n == NULL ? NULL : tyop(c, OP_FIN, 1, here(c, n), NULL, NULL);
+  const Core *n = check_fin_bound(c, k->args[0]);
+  const Value *fin = fin_of_bound(c, n);
   const Core *x = fin == NULL ? NULL : check(c, k->args[1], fin);
   const Core *y = x == NULL || k->b->arity < 3u ? NULL : check(c, k->args[2], fin);
   k->type = fin;
   return op3(c, k->b->op, 0, k->b->arity, n, x, y);
 }
 
-/* The base type of NonZero (S3): Nat. permit-lang has no
-   U256, so accrue NonZero U256 and mulDiv are not taken. */
-static int nonzero_base(const Value *t) {
-  return val_is(t, OP_NAT);
+/* Slice U2d: FieldId (BN254, Goldilocks) and prime field F p. */
+static int field_id_op(const Value *v, Op *op_out) {
+  if (val_is(v, OP_FIELD_BN254)) {
+    *op_out = OP_FIELD_BN254;
+    return 1;
+  }
+  if (val_is(v, OP_FIELD_GOLDILOCKS)) {
+    *op_out = OP_FIELD_GOLDILOCKS;
+    return 1;
+  }
+  return 0;
 }
 
-/* NonZero A (S3): A is Nat, NonZero A : Type 0. */
+static uint64_t field_byte_len(Op pid) {
+  return pid == OP_FIELD_BN254 ? 32u : 8u;
+}
+
+static const Core *core_f_val(Checker *c, Op pid, const uint64_t w[4]) {
+  const Core *args[5];
+  args[0] = op3(c, pid, 0, 0, NULL, NULL, NULL);
+  args[1] = core_leaf(c, CORE_NAT, w[0]);
+  args[2] = core_leaf(c, CORE_NAT, w[1]);
+  args[3] = core_leaf(c, CORE_NAT, w[2]);
+  args[4] = core_leaf(c, CORE_NAT, w[3]);
+  return core_op(c, OP_F_VAL, 0, 0, args, 5);
+}
+
+static const Core *core_f_u64(Checker *c, Op pid, uint64_t v) {
+  uint64_t w[4];
+  w[0] = v;
+  w[1] = 0u;
+  w[2] = 0u;
+  w[3] = 0u;
+  return core_f_val(c, pid, w);
+}
+
+static const Core *check_field_id(Checker *c, const Term *t) {
+  return check(c, t, tyop(c, OP_FIELD_ID, 0, NULL, NULL, NULL));
+}
+
+static const Value *f_of_id(Checker *c, const Core *p) {
+  return p == NULL ? NULL : tyop(c, OP_F, 1, here(c, p), NULL, NULL);
+}
+
+static const Core *rule_f_type(Call *k) {
+  const Core *p = check_field_id(k->c, k->args[0]);
+  k->type = val_univ(k->c->m, 0);
+  return op3(k->c, OP_F, 0, 1, p, NULL, NULL);
+}
+
+static const Core *rule_f_const(Call *k) {
+  const Core *p = check_field_id(k->c, k->args[0]);
+  k->type = f_of_id(k->c, p);
+  return op3(k->c, k->b->op, 0, 1, p, NULL, NULL);
+}
+
+static const Core *rule_f_un(Call *k) {
+  Checker *c = k->c;
+  const Core *p = check_field_id(c, k->args[0]);
+  const Value *ft = f_of_id(c, p);
+  const Core *a = ft == NULL ? NULL : check(c, k->args[1], ft);
+  k->type = ft;
+  return op3(c, k->b->op, 0, 2, p, a, NULL);
+}
+
+static const Core *rule_f_bin(Call *k) {
+  Checker *c = k->c;
+  const Core *p = check_field_id(c, k->args[0]);
+  const Value *ft = f_of_id(c, p);
+  const Core *a = ft == NULL ? NULL : check(c, k->args[1], ft);
+  const Core *b = a == NULL ? NULL : check(c, k->args[2], ft);
+  k->type = ft;
+  return op3(c, k->b->op, 0, 3, p, a, b);
+}
+
+static const Core *rule_f_inv(Call *k) {
+  Checker *c = k->c;
+  const Core *p = check_field_id(c, k->args[0]);
+  const Value *ft = f_of_id(c, p);
+  const Value *nzt = ft == NULL ? NULL : tyop(c, OP_NONZERO, 1, ft, NULL, NULL);
+  const Core *a = nzt == NULL ? NULL : check(c, k->args[1], nzt);
+  k->type = ft;
+  return op3(c, OP_F_INV, 0, 2, p, a, NULL);
+}
+
+static const Core *rule_f_eq(Call *k) {
+  Checker *c = k->c;
+  const Core *p = check_field_id(c, k->args[0]);
+  const Value *ft = f_of_id(c, p);
+  const Core *a = ft == NULL ? NULL : check(c, k->args[1], ft);
+  const Core *b = a == NULL ? NULL : check(c, k->args[2], ft);
+  k->type = tyop(c, OP_BOOL, 0, NULL, NULL, NULL);
+  return op3(c, OP_F_EQ, 0, 3, p, a, b);
+}
+
+static const Core *rule_f_from_u64(Call *k) {
+  Checker *c = k->c;
+  const Core *p = check_field_id(c, k->args[0]);
+  const Value *ft = f_of_id(c, p);
+  const Core *x = ft == NULL ? NULL : check_u64(c, k->args[1]);
+  k->type = ft;
+  return op3(c, OP_F_FROM_U64, 0, 2, p, x, NULL);
+}
+
+static const Core *rule_f_from_bytes(Call *k) {
+  Checker *c = k->c;
+  const Core *p = check_field_id(c, k->args[0]);
+  const Value *pv = p == NULL ? NULL : here(c, p);
+  Op pid = OP_FIELD_BN254;
+  const Value *bt;
+  const Core *b;
+  if (pv == NULL)
+    return NULL;
+  if (!field_id_op(pv, &pid))
+    return nul(FAIL(c, "TYPE_MISMATCH", "fFromBytes needs a concrete FieldId (BN254 or Goldilocks), found %s", show(c, pv)));
+  bt = tyop(c, OP_BYTES, 1, val_nat(c->m, field_byte_len(pid)), NULL, NULL);
+  b = check(c, k->args[1], bt);
+  k->type = tyop(c, OP_OPTION, 1, tyop(c, OP_F, 1, pv, NULL, NULL), NULL, NULL);
+  return op3(c, OP_F_FROM_BYTES, 0, 2, p, b, NULL);
+}
+
+static const Core *rule_f_to_bytes(Call *k) {
+  Checker *c = k->c;
+  const Core *p = check_field_id(c, k->args[0]);
+  const Value *pv = p == NULL ? NULL : here(c, p);
+  Op pid = OP_FIELD_BN254;
+  const Core *a;
+  if (pv == NULL)
+    return NULL;
+  if (!field_id_op(pv, &pid))
+    return nul(FAIL(c, "TYPE_MISMATCH", "fToBytes needs a concrete FieldId (BN254 or Goldilocks), found %s", show(c, pv)));
+  a = check(c, k->args[1], tyop(c, OP_F, 1, pv, NULL, NULL));
+  k->type = tyop(c, OP_BYTES, 1, val_nat(c->m, field_byte_len(pid)), NULL, NULL);
+  return op3(c, OP_F_TO_BYTES, 0, 2, p, a, NULL);
+}
+
+/* S4 U3: Record (SHA-256 and Poseidon2 O(log n) MMR, RFC 9162). */
+static int hash_id_op(const Value *v, Op *op_out) {
+  if (val_is(v, OP_HASH_SHA256)) {
+    *op_out = OP_HASH_SHA256;
+    return 1;
+  }
+  if (val_is(v, OP_HASH_POSEIDON2)) {
+    *op_out = OP_HASH_POSEIDON2;
+    return 1;
+  }
+  return 0;
+}
+
+static const Core *check_hash_id(Checker *c, const Term *t) {
+  return check(c, t, tyop(c, OP_HASH_ID, 0, NULL, NULL, NULL));
+}
+
+static const Value *hash_indexed(Checker *c, Op op, const Core *h) {
+  return h == NULL ? NULL : tyop(c, op, 1, here(c, h), NULL, NULL);
+}
+
+static const Value *freemon_of(Checker *c, const Value *elem) {
+  uint32_t fam = find_family(c->m, "FreeMon");
+  if (elem == NULL)
+    return NULL;
+  if (fam >= c->m->family_count)
+    return vnul(FAIL(c, "TYPE_MISMATCH", "FreeMon is not in scope"));
+  return val_op(c->m, VAL_OP, OP_FAMILY, fam, 0, &elem, 1);
+}
+
+static const Core *rule_hash_type(Call *k) {
+  const Core *h = check_hash_id(k->c, k->args[0]);
+  k->type = val_univ(k->c->m, 0);
+  return op3(k->c, k->b->op, 0, 1, h, NULL, NULL);
+}
+
+static const Core *rule_digest_of(Call *k) {
+  Checker *c = k->c;
+  const Core *h = check_hash_id(c, k->args[0]);
+  const Core *b = h == NULL ? NULL : check(c, k->args[1], tyop(c, OP_BYTES, 1, val_nat(c->m, 32u), NULL, NULL));
+  k->type = hash_indexed(c, k->b->result, h);
+  return op3(c, k->b->op, 0, 2, h, b, NULL);
+}
+
+static const Core *rule_digest_bytes(Call *k) {
+  Checker *c = k->c;
+  const Core *h = check_hash_id(c, k->args[0]);
+  const Value *dt = hash_indexed(c, k->b->result, h);
+  const Core *d = dt == NULL ? NULL : check(c, k->args[1], dt);
+  k->type = tyop(c, OP_BYTES, 1, val_nat(c->m, 32u), NULL, NULL);
+  return op3(c, k->b->op, 0, 2, h, d, NULL);
+}
+
+static const Core *rule_digest_eq(Call *k) {
+  Checker *c = k->c;
+  const Core *h = check_hash_id(c, k->args[0]);
+  const Value *dt = hash_indexed(c, k->b->result, h);
+  const Core *a = dt == NULL ? NULL : check(c, k->args[1], dt);
+  const Core *b = a == NULL ? NULL : check(c, k->args[2], dt);
+  k->type = tyop(c, OP_BOOL, 0, NULL, NULL, NULL);
+  return op3(c, k->b->op, 0, 3, h, a, b);
+}
+
+static const Core *rule_hash_leaf(Call *k) {
+  Checker *c = k->c;
+  const Core *h = check_hash_id(c, k->args[0]);
+  const Core *n = h == NULL ? NULL : bytes_len_ok(c, check_u64(c, k->args[1]));
+  const Value *bt = bytes_of_len(c, n);
+  const Core *d = bt == NULL ? NULL : check(c, k->args[2], bt);
+  k->type = hash_indexed(c, OP_DIGEST, h);
+  return op3(c, OP_HASH_LEAF, 0, 3, h, n, d);
+}
+
+static const Core *rule_hash_node(Call *k) {
+  Checker *c = k->c;
+  const Core *h = check_hash_id(c, k->args[0]);
+  const Value *dt = hash_indexed(c, OP_DIGEST, h);
+  const Core *l = dt == NULL ? NULL : check(c, k->args[1], dt);
+  const Core *r = l == NULL ? NULL : check(c, k->args[2], dt);
+  k->type = dt;
+  return op3(c, OP_HASH_NODE, 0, 3, h, l, r);
+}
+
+static const Core *rule_log_empty(Call *k) {
+  Checker *c = k->c;
+  const Core *h = check_hash_id(c, k->args[0]);
+  k->type = hash_indexed(c, OP_LOG, h);
+  if (h != NULL && h->kind == CORE_OP && h->argc == 0u && (h->op == OP_HASH_SHA256 || h->op == OP_HASH_POSEIDON2))
+    return op3(c, OP_LOG_VAL, 0, 2, h, core_leaf(c, CORE_NAT, 0), NULL);
+  return op3(c, OP_LOG_EMPTY, 0, 1, h, NULL, NULL);
+}
+
+static const Core *rule_log_size(Call *k) {
+  Checker *c = k->c;
+  const Core *h = check_hash_id(c, k->args[0]);
+  const Value *lt = hash_indexed(c, OP_LOG, h);
+  const Core *l = lt == NULL ? NULL : check(c, k->args[1], lt);
+  k->type = tyop(c, OP_U64, 0, NULL, NULL, NULL);
+  return op3(c, OP_LOG_SIZE, 0, 2, h, l, NULL);
+}
+
+static const Core *rule_log_append(Call *k) {
+  Checker *c = k->c;
+  const Core *args[5];
+  const Value *lt;
+  const Value *bt;
+  const Value *sz;
+  const Value *wt;
+  args[0] = check_hash_id(c, k->args[0]);
+  args[1] = args[0] == NULL ? NULL : bytes_len_ok(c, check_u64(c, k->args[1]));
+  lt = args[1] == NULL ? NULL : hash_indexed(c, OP_LOG, args[0]);
+  args[2] = lt == NULL ? NULL : check(c, k->args[2], lt);
+  bt = args[2] == NULL ? NULL : bytes_of_len(c, args[1]);
+  args[3] = bt == NULL ? NULL : check(c, k->args[3], bt);
+  sz = args[3] == NULL ? NULL : here(c, op3(c, OP_LOG_SIZE, 0, 2, args[0], args[2], NULL));
+  wt = sz == NULL ? NULL : tyop(c, OP_ADD_FITS, 3, tyop(c, OP_U64, 0, NULL, NULL, NULL), sz, val_nat(c->m, 1u));
+  args[4] = wt == NULL ? NULL : check(c, k->args[4], wt);
+  if (args[4] == NULL)
+    return NULL;
+  k->type = lt;
+  return core_op(c, OP_LOG_APPEND, 0, 0, args, 5);
+}
+
+static const Core *rule_log_root(Call *k) {
+  Checker *c = k->c;
+  const Core *h = check_hash_id(c, k->args[0]);
+  const Value *lt = hash_indexed(c, OP_LOG, h);
+  const Core *l = lt == NULL ? NULL : check(c, k->args[1], lt);
+  k->type = hash_indexed(c, OP_ROOT, h);
+  return op3(c, OP_LOG_ROOT, 0, 2, h, l, NULL);
+}
+
+static const Core *rule_mk_proof(Call *k) {
+  Checker *c = k->c;
+  const Core *args[4];
+  const Value *pt;
+  args[0] = check_hash_id(c, k->args[0]);
+  args[1] = args[0] == NULL ? NULL : check_u64(c, k->args[1]);
+  args[2] = args[1] == NULL ? NULL : check_u64(c, k->args[2]);
+  pt = args[2] == NULL ? NULL : freemon_of(c, hash_indexed(c, OP_DIGEST, args[0]));
+  args[3] = pt == NULL ? NULL : check(c, k->args[3], pt);
+  if (args[3] == NULL)
+    return NULL;
+  k->type = hash_indexed(c, k->b->result, args[0]);
+  return core_op(c, k->b->op, 0, 0, args, 4);
+}
+
+static const Core *rule_verify_inclusion(Call *k) {
+  Checker *c = k->c;
+  const Core *args[5];
+  const Value *rt;
+  const Value *it;
+  const Value *bt;
+  args[0] = check_hash_id(c, k->args[0]);
+  rt = hash_indexed(c, OP_ROOT, args[0]);
+  args[1] = rt == NULL ? NULL : check(c, k->args[1], rt);
+  it = args[1] == NULL ? NULL : hash_indexed(c, OP_INCLUSION, args[0]);
+  args[2] = it == NULL ? NULL : check(c, k->args[2], it);
+  args[3] = args[2] == NULL ? NULL : bytes_len_ok(c, check_u64(c, k->args[3]));
+  bt = bytes_of_len(c, args[3]);
+  args[4] = bt == NULL ? NULL : check(c, k->args[4], bt);
+  if (args[4] == NULL)
+    return NULL;
+  k->type = tyop(c, OP_BOOL, 0, NULL, NULL, NULL);
+  return core_op(c, OP_VERIFY_INCLUSION, 0, 0, args, 5);
+}
+
+static const Core *rule_verify_consistency(Call *k) {
+  Checker *c = k->c;
+  const Core *args[4];
+  const Value *rt;
+  const Value *ct;
+  args[0] = check_hash_id(c, k->args[0]);
+  rt = hash_indexed(c, OP_ROOT, args[0]);
+  args[1] = rt == NULL ? NULL : check(c, k->args[1], rt);
+  args[2] = args[1] == NULL ? NULL : check(c, k->args[2], rt);
+  ct = args[2] == NULL ? NULL : hash_indexed(c, OP_CONSISTENCY, args[0]);
+  args[3] = ct == NULL ? NULL : check(c, k->args[3], ct);
+  if (args[3] == NULL)
+    return NULL;
+  k->type = tyop(c, OP_BOOL, 0, NULL, NULL, NULL);
+  return core_op(c, OP_VERIFY_CONSISTENCY, 0, 0, args, 4);
+}
+
+static const Core *rule_zk_wrap_type(Call *k) {
+  Checker *c = k->c;
+  const Core *t = check(c, k->args[0], val_univ(c->m, 0));
+  k->type = val_univ(c->m, 0);
+  return op3(c, k->b->op, 0, 1, t, NULL, NULL);
+}
+
+static const Core *rule_zk_wrap_mk(Call *k) {
+  Checker *c = k->c;
+  const Core *t = check(c, k->args[0], val_univ(c->m, 0));
+  const Value *tv = t == NULL ? NULL : here(c, t);
+  const Core *x = tv == NULL ? NULL : check(c, k->args[1], tv);
+  k->type = tv == NULL ? NULL : tyop(c, k->b->result, 1, tv, NULL, NULL);
+  return op3(c, k->b->op, 0, 2, t, x, NULL);
+}
+
+static const Core *rule_zk_wrap_get(Call *k) {
+  Checker *c = k->c;
+  const Core *t = check(c, k->args[0], val_univ(c->m, 0));
+  const Value *tv = t == NULL ? NULL : here(c, t);
+  const Value *wt = tv == NULL ? NULL : tyop(c, k->b->result, 1, tv, NULL, NULL);
+  const Core *x = wt == NULL ? NULL : check(c, k->args[1], wt);
+  k->type = tv;
+  return op3(c, k->b->op, 0, 2, t, x, NULL);
+}
+
+static const Core *rule_proof_bytes(Call *k) {
+  Checker *c = k->c;
+  const Core *p = check(c, k->args[0], tyop(c, OP_PROOF, 0, NULL, NULL, NULL));
+  k->type = tyop(c, OP_BYTES, 1, val_nat(c->m, 32u), NULL, NULL);
+  return op3(c, OP_PROOF_BYTES, 0, 1, p, NULL, NULL);
+}
+
+static const Core *rule_proof_from_bytes(Call *k) {
+  Checker *c = k->c;
+  const Core *b = check(c, k->args[0], tyop(c, OP_BYTES, 1, val_nat(c->m, 32u), NULL, NULL));
+  k->type = tyop(c, OP_PROOF, 0, NULL, NULL, NULL);
+  return op3(c, OP_PROOF_FROM_BYTES, 0, 1, b, NULL, NULL);
+}
+
+static const Core *rule_proof_eq(Call *k) {
+  Checker *c = k->c;
+  const Value *pt = tyop(c, OP_PROOF, 0, NULL, NULL, NULL);
+  const Core *a = check(c, k->args[0], pt);
+  const Core *b = a == NULL ? NULL : check(c, k->args[1], pt);
+  k->type = tyop(c, OP_BOOL, 0, NULL, NULL, NULL);
+  return op3(c, OP_PROOF_EQ, 0, 2, a, b, NULL);
+}
+
+static const Core *rule_zk_prove(Call *k) {
+  Checker *c = k->c;
+  const Core *args[6];
+  const Value *pv;
+  const Value *wv;
+  const Value *rel_ty;
+  const Core *pub;
+  const Core *wit;
+  const Core *r_core;
+  const Value *r_ty;
+  args[0] = check(c, k->args[0], val_univ(c->m, 0));
+  pv = args[0] == NULL ? NULL : here(c, args[0]);
+  args[1] = pv == NULL ? NULL : check(c, k->args[1], val_univ(c->m, 0));
+  wv = args[1] == NULL ? NULL : here(c, args[1]);
+  rel_ty = wv == NULL ? NULL : val_arrow(c->m, pv, val_arrow(c->m, wv, val_univ(c->m, 0)));
+  args[2] = rel_ty == NULL ? NULL : check(c, k->args[2], rel_ty);
+  args[3] = args[2] == NULL ? NULL : check(c, k->args[3], tyop(c, OP_STMT, 1, pv, NULL, NULL));
+  args[4] = args[3] == NULL ? NULL : check(c, k->args[4], tyop(c, OP_ZK_WITNESS, 1, wv, NULL, NULL));
+  if (args[4] == NULL)
+    return NULL;
+  pub = op3(c, OP_STMT_PUB, 0, 2, args[0], args[3], NULL);
+  wit = op3(c, OP_WITNESS_GET, 0, 2, args[1], args[4], NULL);
+  r_core = core_app(c, core_app(c, args[2], pub), wit);
+  r_ty = r_core == NULL ? NULL : here(c, r_core);
+  args[5] = r_ty == NULL ? NULL : check(c, k->args[5], r_ty);
+  if (args[5] == NULL)
+    return NULL;
+  k->type = tyop(c, OP_PROOF, 0, NULL, NULL, NULL);
+  return core_op(c, OP_ZK_PROVE, 0, 0, args, 6);
+}
+
+static const Core *rule_zk_verify(Call *k) {
+  Checker *c = k->c;
+  const Core *args[5];
+  const Value *pv;
+  const Value *wv;
+  const Value *rel_ty;
+  args[0] = check(c, k->args[0], val_univ(c->m, 0));
+  pv = args[0] == NULL ? NULL : here(c, args[0]);
+  args[1] = pv == NULL ? NULL : check(c, k->args[1], val_univ(c->m, 0));
+  wv = args[1] == NULL ? NULL : here(c, args[1]);
+  rel_ty = wv == NULL ? NULL : val_arrow(c->m, pv, val_arrow(c->m, wv, val_univ(c->m, 0)));
+  args[2] = rel_ty == NULL ? NULL : check(c, k->args[2], rel_ty);
+  args[3] = args[2] == NULL ? NULL : check(c, k->args[3], tyop(c, OP_STMT, 1, pv, NULL, NULL));
+  args[4] = args[3] == NULL ? NULL : check(c, k->args[4], tyop(c, OP_PROOF, 0, NULL, NULL, NULL));
+  if (args[4] == NULL)
+    return NULL;
+  k->type = tyop(c, OP_BOOL, 0, NULL, NULL, NULL);
+  return core_op(c, OP_ZK_VERIFY, 0, 0, args, 5);
+}
+
+static int guest(const Checker *c);
+static int kit_refused(Checker *c, const char *what);
+
+/* Allowed base types of NonZero (S3, S4 U2b, U2d): U32, U64, F p, and (in --kit mode) Nat. */
+static int nonzero_base_ok(const Checker *c, const Value *t) {
+  return val_is(t, OP_U32) || val_is(t, OP_U64) || val_is(t, OP_F) || (!guest(c) && val_is(t, OP_NAT));
+}
+
+/* NonZero A: A is U32, U64, F p (or Nat in --kit), NonZero A : Type 0. */
 static const Core *rule_nonzero(Call *k) {
   const Core *t = rule_type1(k);
   const Value *v = here(k->c, t);
   if (v == NULL)
     return NULL;
-  if (!nonzero_base(v->args[0]))
-    return nul(FAIL(k->c, "TYPE_MISMATCH", "NonZero takes Nat, found %s", show(k->c, v->args[0])));
+  if (guest(k->c) && val_is(v->args[0], OP_NAT))
+    return nul(kit_refused(k->c, "Nat"));
+  if (!nonzero_base_ok(k->c, v->args[0]))
+    return nul(FAIL(k->c, "TYPE_MISMATCH", "NonZero takes U32, U64 or F p, found %s", show(k->c, v->args[0])));
   return t;
 }
 
-/* nonZero x: x : Nat, the result Option (NonZero Nat). */
+/* nonZero x: x : A, the result Option (NonZero A). */
 static const Core *rule_nonzero_of(Call *k) {
   Checker *c = k->c;
-  const Value *a = val_is(k->hint, OP_OPTION) && val_is(k->hint->args[0], OP_NONZERO) ? k->hint->args[0]->args[0] : NULL;
-  const Core *x = a != NULL ? check(c, k->args[0], a) : infer(c, k->args[0], &a);
+  const Value *nz = val_is(k->hint, OP_OPTION) ? k->hint->args[0] : k->hint;
+  const Value *a = val_is(nz, OP_NONZERO) ? nz->args[0] : NULL;
+  const Core *x;
+  if (a != NULL && guest(c) && val_is(a, OP_NAT))
+    return nul(kit_refused(c, "Nat"));
+  if (a != NULL && !nonzero_base_ok(c, a))
+    return nul(FAIL(c, "TYPE_MISMATCH", "nonZero needs a U32, U64 or F p, found a term of type %s", show(c, a)));
+  x = a != NULL ? check(c, k->args[0], a) : infer(c, k->args[0], &a);
   if (x == NULL)
     return NULL;
-  if (!nonzero_base(a))
-    return nul(FAIL(c, "TYPE_MISMATCH", "nonZero needs a Nat, found a term of type %s", show(c, a)));
+  if (guest(c) && val_is(a, OP_NAT))
+    return nul(kit_refused(c, "Nat"));
+  if (!nonzero_base_ok(c, a))
+    return nul(FAIL(c, "TYPE_MISMATCH", "nonZero needs a U32, U64 or F p, found a term of type %s", show(c, a)));
   k->type = tyop(c, OP_OPTION, 1, tyop(c, OP_NONZERO, 1, a, NULL, NULL), NULL, NULL);
   return op3(c, OP_NONZERO_OF, 0, 1, x, NULL, NULL);
 }
 
-/* nonZeroValue x: x : NonZero Nat, the result Nat. */
+/* nonZeroValue x: x : NonZero A, the result A. */
 static const Core *rule_nonzero_value(Call *k) {
   Checker *c = k->c;
-  const Value *t = nonzero_base(k->hint) ? tyop(c, OP_NONZERO, 1, k->hint, NULL, NULL) : NULL;
+  const Value *t = nonzero_base_ok(c, k->hint) ? tyop(c, OP_NONZERO, 1, k->hint, NULL, NULL) : NULL;
   const Core *x = t != NULL ? check(c, k->args[0], t) : infer(c, k->args[0], &t);
   if (x == NULL)
     return NULL;
   if (!val_is(t, OP_NONZERO))
-    return nul(FAIL(c, "TYPE_MISMATCH", "nonZeroValue needs a term of type NonZero Nat, found a term of type %s", show(c, t)));
+    return nul(FAIL(c, "TYPE_MISMATCH", "nonZeroValue needs a term of type NonZero A, found a term of type %s", show(c, t)));
   k->type = t->args[0];
   return op3(c, OP_NONZERO_VALUE, 0, 1, x, NULL, NULL);
 }
 
-/* natDiv a d and natMod a d (S3): d : NonZero Nat, the
-   result Nat. The divisor type makes each one total. */
+/* natDiv/natMod, u32Div/u32Mod, u64Div/u64Mod: x : base, d : NonZero base,
+   result : base. The divisor type makes each one total. */
 static const Core *rule_div(Call *k) {
   Checker *c = k->c;
-  const Value *base = tyop(c, OP_NAT, 0, NULL, NULL, NULL);
+  const Value *base = tyop(c, k->b->result, 0, NULL, NULL, NULL);
   const Core *x = check(c, k->args[0], base);
   const Core *d = x == NULL ? NULL : check(c, k->args[1], tyop(c, OP_NONZERO, 1, base, NULL, NULL));
   k->type = base;
   return op3(c, k->b->op, 0, 2, x, d, NULL);
 }
 
-/* AddFits a b and MulFits a b (notary S2, Q-S2-6 (b)): a b : Nat, the
-   result : Type 0. A value is the evidence that a + b (a * b) is at most
-   2^64 - 1. */
+/* u64ToU32 x: x : U64, result Option U32. */
+static const Core *rule_u64_to_u32(Call *k) {
+  Checker *c = k->c;
+  const Core *x = check(c, k->args[0], tyop(c, OP_U64, 0, NULL, NULL, NULL));
+  k->type = tyop(c, OP_OPTION, 1, tyop(c, OP_U32, 0, NULL, NULL, NULL), NULL, NULL);
+  return op3(c, OP_U64_TO_U32, 0, 1, x, NULL, NULL);
+}
+
+static int fits_word_ok(const Checker *c, const Value *t) {
+  return val_is(t, OP_U32) || val_is(t, OP_U64) || (!guest(c) && val_is(t, OP_NAT));
+}
+
+static Op word_op_for(uint32_t part) {
+  if (part == 1u)
+    return OP_U32;
+  if (part == 2u)
+    return OP_U64;
+  return OP_NAT;
+}
+
+/* Resolves word type TV and operands A, B for AddFits, MulFits, addFits, mulFits.
+   Accepts explicit 3-arg `op T a b` or polymorphic 2-arg `op a b`. */
+static int fits_resolve(Call *k, const Value *hint_word, const Value **tv_out, const Core **a_out, const Core **b_out) {
+  Checker *c = k->c;
+  const Value *tv = NULL;
+  const Core *a = NULL;
+  const Core *b = NULL;
+  Diag first_err;
+  diag_init(&first_err);
+  if (k->argc >= 3u) {
+    const Value *tt = NULL;
+    const Core *tc = try_infer_diag(c, k->args[0], &tt, &first_err);
+    if (diag_is_fatal(&first_err)) {
+      *c->m->diag = first_err;
+      return 0;
+    }
+    if (tc != NULL && tt != NULL && tt->kind == VAL_UNIV) {
+      tv = here(c, tc);
+      if (tv == NULL)
+        return 0;
+      if (guest(c) && val_is(tv, OP_NAT))
+        return kit_refused(c, "Nat");
+      if (!fits_word_ok(c, tv))
+        return FAIL(c, "TYPE_MISMATCH", "%s takes U32 or U64, found %s", k->b->name, show(c, tv));
+      k->used = 3u;
+      a = check(c, k->args[1], tv);
+      b = a == NULL ? NULL : check(c, k->args[2], tv);
+      if (b == NULL)
+        return 0;
+      *tv_out = tv;
+      *a_out = a;
+      *b_out = b;
+      return 1;
+    }
+  }
+  k->used = 2u;
+  if (hint_word != NULL) {
+    if (guest(c) && val_is(hint_word, OP_NAT))
+      return kit_refused(c, "Nat");
+    if (!fits_word_ok(c, hint_word))
+      return FAIL(c, "TYPE_MISMATCH", "%s takes U32 or U64, found %s", k->b->name, show(c, hint_word));
+    tv = hint_word;
+    a = check(c, k->args[0], tv);
+    b = a == NULL ? NULL : check(c, k->args[1], tv);
+  } else {
+    const Value *at = NULL;
+    const Value *bt = NULL;
+    int lit0 = k->args[0]->kind == TERM_NAT || k->args[0]->kind == TERM_HEX;
+    int lit1 = k->args[1]->kind == TERM_NAT || k->args[1]->kind == TERM_HEX;
+    if (!lit0) {
+      a = try_infer_diag(c, k->args[0], &at, &first_err);
+      if (diag_is_fatal(&first_err)) {
+        *c->m->diag = first_err;
+        return 0;
+      }
+    }
+    if (a != NULL) {
+      if (guest(c) && val_is(at, OP_NAT))
+        return kit_refused(c, "Nat");
+      if (!fits_word_ok(c, at))
+        return FAIL(c, "TYPE_MISMATCH", "%s needs operands of type U32 or U64, found %s", k->b->name, show(c, at));
+      tv = at;
+      b = check(c, k->args[1], tv);
+    } else {
+      if (!lit1) {
+        b = try_infer_diag(c, k->args[1], &bt, &first_err);
+        if (diag_is_fatal(&first_err)) {
+          *c->m->diag = first_err;
+          return 0;
+        }
+      }
+      if (b != NULL) {
+        if (guest(c) && val_is(bt, OP_NAT))
+          return kit_refused(c, "Nat");
+        if (!fits_word_ok(c, bt))
+          return FAIL(c, "TYPE_MISMATCH", "%s needs operands of type U32 or U64, found %s", k->b->name, show(c, bt));
+        tv = bt;
+        a = check(c, k->args[0], tv);
+      } else if (!guest(c)) {
+        tv = nat_type(c);
+        a = check(c, k->args[0], tv);
+        b = a == NULL ? NULL : check(c, k->args[1], tv);
+      } else {
+        if (first_err.set && first_err.code != NULL && strcmp(first_err.code, "TYPE_INFER") != 0) {
+          *c->m->diag = first_err;
+          return 0;
+        }
+        return FAIL(c, "TYPE_INFER", "%s needs operands with a known word type U32 or U64, or explicit %s U32 a b / %s U64 a b", k->b->name, k->b->name, k->b->name);
+      }
+    }
+  }
+  if (a == NULL || b == NULL)
+    return 0;
+  *tv_out = tv;
+  *a_out = a;
+  *b_out = b;
+  return 1;
+}
+
+/* AddFits [T] a b and MulFits [T] a b (S2, S4 U2b): result : Type 0.
+   Core always stores [T, a, b] so widths cannot conflate. */
 static const Core *rule_fits_type(Call *k) {
   Checker *c = k->c;
-  const Core *a = check(c, k->args[0], nat_type(c));
-  const Core *b = a == NULL ? NULL : check(c, k->args[1], nat_type(c));
+  const Value *tv = NULL;
+  const Core *a = NULL;
+  const Core *b = NULL;
+  if (!fits_resolve(k, NULL, &tv, &a, &b))
+    return NULL;
   k->type = val_univ(c->m, 0);
-  return op3(c, k->b->op, 0, 2, a, b, NULL);
+  return op3(c, k->b->op, 0, 3, op3(c, tv->op, 0, 0, NULL, NULL, NULL), a, b);
 }
 
-/* The evidence type of the kit word of K at the values of the checked
-   operands A and B. NULL when an operand did not check. */
-static const Value *fits_type(Call *k, const Core *a, const Core *b) {
+/* The evidence type of K at word type WT and checked operands A and B. */
+static const Value *fits_type(Call *k, const Value *wt, const Core *a, const Core *b) {
   const Value *x = b == NULL ? NULL : here(k->c, a);
   const Value *y = x == NULL ? NULL : here(k->c, b);
-  return y == NULL ? NULL : tyop(k->c, k->b->result, 2, x, y, NULL);
+  return y == NULL ? NULL : tyop(k->c, k->b->result, 3, wt, x, y);
 }
 
-/* addFits a b and mulFits a b: a b : Nat, the result Option (AddFits a b).
-   This is the test at run time. */
+/* addFits [T] a b and mulFits [T] a b: result Option (AddFits T a b). */
 static const Core *rule_fits_of(Call *k) {
   Checker *c = k->c;
-  const Core *a = check(c, k->args[0], nat_type(c));
-  const Core *b = a == NULL ? NULL : check(c, k->args[1], nat_type(c));
-  const Value *t = fits_type(k, a, b);
+  const Value *ft = val_is(k->hint, OP_OPTION) ? k->hint->args[0] : k->hint;
+  const Value *hint_word = val_is(ft, k->b->result) ? ft->args[0] : NULL;
+  const Value *tv = NULL;
+  const Core *a = NULL;
+  const Core *b = NULL;
+  const Value *t;
+  if (!fits_resolve(k, hint_word, &tv, &a, &b))
+    return NULL;
+  t = fits_type(k, tv, a, b);
   if (t == NULL)
     return NULL;
   k->type = tyop(c, OP_OPTION, 1, t, NULL, NULL);
-  return op3(c, k->b->op, 0, 2, a, b, NULL);
+  return op3(c, k->b->op, 0, 3, op3(c, tv->op, 0, 0, NULL, NULL, NULL), a, b);
 }
 
-/* natAdd a b w and natMul a b w: a b : Nat, w : AddFits a b (MulFits a b),
-   the result Nat. The evidence type makes each one total. */
+/* natAdd/natMul, u32Add/u32Mul, u64Add/u64Mul: a b : T, w : AddFits/MulFits T a b, result : T. */
 static const Core *rule_nat_fits(Call *k) {
   Checker *c = k->c;
-  const Core *a = check(c, k->args[0], nat_type(c));
-  const Core *b = a == NULL ? NULL : check(c, k->args[1], nat_type(c));
-  const Value *t = fits_type(k, a, b);
+  const Value *wt = tyop(c, word_op_for(k->b->part), 0, NULL, NULL, NULL);
+  const Core *a = check(c, k->args[0], wt);
+  const Core *b = a == NULL ? NULL : check(c, k->args[1], wt);
+  const Value *t = fits_type(k, wt, a, b);
   const Core *w = t == NULL ? NULL : check(c, k->args[2], t);
-  k->type = nat_type(c);
+  k->type = wt;
   return op3(c, k->b->op, 0, 3, a, b, w);
 }
 
-/* fits (REFUSE_TRAP, notary S2): the evidence. It checks only where the
-   type AddFits a b or MulFits a b is wanted, a and b are literals after
-   evaluation, and the result is at most 2^64 - 1. */
+/* fits (REFUSE_TRAP, notary S2, S4 U2b): discharges AddFits T a b and MulFits T a b
+   when a and b are closed literals within the bound of T. */
 static const Core *rule_fits(Call *k) {
   Checker *c = k->c;
   const Value *h = k->hint;
   int add = val_is(h, OP_ADD_FITS);
   const char *test = add ? "addFits" : "mulFits";
+  int is_u32;
+  uint64_t x;
+  uint64_t y;
+  int over;
+  if (val_is(h, OP_SLICE_FITS)) {
+    if (h->args[0]->kind != VAL_NAT || h->args[1]->kind != VAL_NAT || h->args[2]->kind != VAL_NAT)
+      return nul(FAIL(c, "REFUSE_TRAP", "fits is not a value of %s: an operand is not a literal: use sliceFits n start len, which gives an Option", show(c, h)));
+    if (h->args[1]->nat > h->args[0]->nat || h->args[2]->nat > h->args[0]->nat - h->args[1]->nat)
+      return nul(FAIL(c, "REFUSE_TRAP", "fits is not a value of %s: the slice ends after the last byte: use sliceFits n start len, which gives an Option", show(c, h)));
+    k->type = h;
+    return op3(c, OP_FITS, 0, 0, NULL, NULL, NULL);
+  }
   if (!add && !val_is(h, OP_MUL_FITS))
-    return need_type(k, "AddFits a b or MulFits a b");
-  if (h->args[0]->kind != VAL_NAT || h->args[1]->kind != VAL_NAT)
+    return need_type(k, "AddFits a b, MulFits a b or SliceFits n start len");
+  if (h->args[1]->kind != VAL_NAT || h->args[2]->kind != VAL_NAT)
     return nul(FAIL(c, "REFUSE_TRAP", "fits is not a value of %s: an operand is not a literal: use %s a b, which gives an Option", show(c, h), test));
-  if (add ? h->args[0]->nat + h->args[1]->nat < h->args[0]->nat : h->args[0]->nat != 0u && h->args[1]->nat > UINT64_MAX / h->args[0]->nat)
-    return nul(FAIL(c, "REFUSE_TRAP", "fits is not a value of %s: the %s is above 18446744073709551615: use %s a b, which gives an Option", show(c, h), add ? "sum" : "product", test));
+  is_u32 = val_is(h->args[0], OP_U32);
+  x = h->args[1]->nat;
+  y = h->args[2]->nat;
+  if (is_u32) {
+    over = add ? (x > UINT32_MAX || y > UINT32_MAX || x + y > UINT32_MAX) : (x > UINT32_MAX || y > UINT32_MAX || x * y > UINT32_MAX);
+    if (over)
+      return nul(FAIL(c, "REFUSE_TRAP", "fits is not a value of %s: the %s is above 4294967295: use %s a b, which gives an Option", show(c, h), add ? "sum" : "product", test));
+  } else {
+    over = add ? (x + y < x) : (x != 0u && y > UINT64_MAX / x);
+    if (over)
+      return nul(FAIL(c, "REFUSE_TRAP", "fits is not a value of %s: the %s is above 18446744073709551615: use %s a b, which gives an Option", show(c, h), add ? "sum" : "product", test));
+  }
   k->type = h;
   return op3(c, OP_FITS, 0, 0, NULL, NULL, NULL);
 }
 
-/* flagIf b yes no */
+/* flagIf b yes no, boolIf b yes no */
 static const Core *rule_flag_if(Call *k) {
   Checker *c = k->c;
   const Value *res = k->hint;
-  const Core *b = check(c, k->args[0], flag_type(c));
+  const Core *b = check(c, k->args[0], tyop(c, k->b->result, 0, NULL, NULL, NULL));
   const Core *yes = b == NULL ? NULL : (res != NULL ? check(c, k->args[1], res) : infer(c, k->args[1], &res));
   const Core *no = yes == NULL ? NULL : check(c, k->args[2], res);
   k->type = res;
-  return op3(c, OP_FLAG_IF, 0, 3, b, yes, no);
+  return op3(c, k->b->op, 0, 3, b, yes, no);
 }
 
 static int kmap_word(const Value *t, int flag_ok) {
@@ -2474,6 +3524,101 @@ static const Core *rule(Call *k) {
     return kmap_access(k, 0);
   case RULE_KMAP_SET:
     return kmap_access(k, 1);
+  case RULE_BOOL_OP:
+    return rule_prim(k, OP_BOOL);
+  case RULE_U32_OP:
+    return rule_prim(k, OP_U32);
+  case RULE_U64_OP:
+    return rule_prim(k, OP_U64);
+  case RULE_U64_TO_U32:
+    return rule_u64_to_u32(k);
+  case RULE_FIN_TO_U64:
+    return rule_fin_conv(k, 1);
+  case RULE_FIN_OF:
+    return rule_fin_conv(k, 0);
+  case RULE_FIN_CMP:
+    return rule_fin_cmp(k);
+  case RULE_BYTES_TYPE:
+    return rule_bytes_type(k);
+  case RULE_BYTES_EMPTY:
+    return rule_bytes_empty(k);
+  case RULE_BYTES_ZERO:
+    return rule_bytes_zero(k);
+  case RULE_BYTES_EQ:
+    return rule_bytes_eq(k);
+  case RULE_BYTES_CONCAT:
+    return rule_bytes_concat(k);
+  case RULE_BYTES_AT:
+    return rule_bytes_at(k);
+  case RULE_SLICE_FITS_TYPE:
+    return rule_slice_fits(k, 0);
+  case RULE_SLICE_FITS_OF:
+    return rule_slice_fits(k, 1);
+  case RULE_BYTES_SLICE:
+    return rule_bytes_slice(k);
+  case RULE_F_TYPE:
+    return rule_f_type(k);
+  case RULE_F_CONST:
+    return rule_f_const(k);
+  case RULE_F_UN:
+    return rule_f_un(k);
+  case RULE_F_BIN:
+    return rule_f_bin(k);
+  case RULE_F_INV:
+    return rule_f_inv(k);
+  case RULE_F_EQ:
+    return rule_f_eq(k);
+  case RULE_F_FROM_U64:
+    return rule_f_from_u64(k);
+  case RULE_F_FROM_BYTES:
+    return rule_f_from_bytes(k);
+  case RULE_F_TO_BYTES:
+    return rule_f_to_bytes(k);
+  case RULE_HASH_TYPE:
+    return rule_hash_type(k);
+  case RULE_DIGEST_OF:
+    return rule_digest_of(k);
+  case RULE_DIGEST_BYTES:
+    return rule_digest_bytes(k);
+  case RULE_DIGEST_EQ:
+    return rule_digest_eq(k);
+  case RULE_HASH_LEAF:
+    return rule_hash_leaf(k);
+  case RULE_HASH_NODE:
+    return rule_hash_node(k);
+  case RULE_LOG_EMPTY:
+    return rule_log_empty(k);
+  case RULE_LOG_SIZE:
+    return rule_log_size(k);
+  case RULE_LOG_APPEND:
+    return rule_log_append(k);
+  case RULE_LOG_ROOT:
+    return rule_log_root(k);
+  case RULE_MK_PROOF:
+    return rule_mk_proof(k);
+  case RULE_VERIFY_INCLUSION:
+    return rule_verify_inclusion(k);
+  case RULE_VERIFY_CONSISTENCY:
+    return rule_verify_consistency(k);
+  case RULE_ZK_WRAP_TYPE:
+    return rule_zk_wrap_type(k);
+  case RULE_ZK_WRAP_MK:
+    return rule_zk_wrap_mk(k);
+  case RULE_ZK_WRAP_GET:
+    return rule_zk_wrap_get(k);
+  case RULE_PROOF_TYPE:
+    k->type = val_univ(k->c->m, 0);
+    return op3(k->c, OP_PROOF, 0, 0, NULL, NULL, NULL);
+  case RULE_PROOF_BYTES:
+    return rule_proof_bytes(k);
+  case RULE_PROOF_FROM_BYTES:
+    return rule_proof_from_bytes(k);
+  case RULE_PROOF_EQ:
+    return rule_proof_eq(k);
+  case RULE_ZK_PROVE:
+    return rule_zk_prove(k);
+  case RULE_ZK_VERIFY:
+    return rule_zk_verify(k);
   }
   return NULL;
 }
@@ -2834,7 +3979,9 @@ static const Core *apply_term(Checker *c, const Term *head, const Term *const *a
    guest program cannot name a kit word (REFUSE_KIT comes first). 1 when
    the term is not this case. */
 static int partial_result_ok(Checker *c, const Head *h, const Value *found, const Value *want) {
-  if (h->kind != HEAD_BUILTIN || h->builtin->vis != VIS_INTERNAL || (h->builtin->result != OP_OPTION && h->builtin->rule != RULE_FITS_OF))
+  if (h->kind != HEAD_BUILTIN)
+    return 1;
+  if (h->builtin->rule != RULE_NONZERO_OF && h->builtin->rule != RULE_FITS_OF && h->builtin->rule != RULE_U64_TO_U32 && h->builtin->rule != RULE_SLICE_FITS_OF && h->builtin->rule != RULE_FIN_OF && h->builtin->rule != RULE_F_FROM_BYTES)
     return 1;
   if (found == NULL || want == NULL || !val_is(found, OP_OPTION) || val_is(want, OP_OPTION))
     return 1;
@@ -2868,6 +4015,12 @@ static const Core *apply_known(Checker *c, const Term *whole, const Head *h, con
       arity = 4u;
     else if (val_is(dom, OP_FAMILY))
       arity = c->m->families[dom->inst].ctor_count + 2u;
+  }
+  if (h->kind == HEAD_BUILTIN && (h->builtin->rule == RULE_FITS_TYPE || h->builtin->rule == RULE_FITS_OF) &&
+      argc >= 1u && argc < 3u && hint != NULL && hint->kind == VAL_PI) {
+    const Value *tt = NULL;
+    if (try_infer(c, args[0], &tt) != NULL && tt != NULL && tt->kind == VAL_UNIV)
+      arity = 3u;
   }
   if (argc < arity && hint != NULL && hint->kind == VAL_PI)
     return eta(c, whole, hint, type);
@@ -3072,30 +4225,253 @@ static const Core *elab_ival(Checker *c, const Term *t, CoreKind kind, const Val
   return finish(c, core_iop(c, kind, a, b), hint, type);
 }
 
+static int hex_digit_val(char ch) {
+  if (ch >= '0' && ch <= '9')
+    return ch - '0';
+  return 10 + (ch - 'a');
+}
+
+/* Parses lowercase hex digits HEX (after "0x") into *OUT if <= MAX. */
+static int hex_parse_word(const char *hex, uint64_t max, uint64_t *out) {
+  uint64_t v = 0;
+  size_t i;
+  for (i = 0; hex[i] != '\0'; i++) {
+    uint64_t d = (uint64_t)hex_digit_val(hex[i]);
+    if (v > (max - d) / 16u)
+      return 0;
+    v = v * 16u + d;
+  }
+  *out = v;
+  return 1;
+}
+
+static const Core *hex_to_field(Checker *c, const Term *t, const Value *f_ty, int nonzero, const Value *hint, const Value **type) {
+  const char *hex = t->name + 2;
+  size_t len = strlen(hex);
+  Op pid = OP_FIELD_BN254;
+  uint64_t w[4] = {0u, 0u, 0u, 0u};
+  if (!field_id_op(f_ty->args[0], &pid))
+    return nul(FAIL(c, "TYPE_MISMATCH", "a hex literal needs a concrete FieldId: expected a term of type %s", show(c, hint)));
+  if (pid == OP_FIELD_BN254) {
+    Fe fe;
+    if (!fr_from_hex(&fe, hex, len))
+      return nul(FAIL(c, "FIELD_RANGE", "the hex literal %s is not below the BN254 scalar field modulus r", t->name));
+    if (nonzero && fr_is_zero(&fe))
+      return nul(FAIL(c, "REFUSE_PARTIAL", "the literal 0 is not a value of NonZero (F BN254): use nonZero, which gives an Option"));
+    fr_to_u64x4(w, &fe);
+  } else {
+    uint64_t gv = 0;
+    if (!fg_from_hex(&gv, hex, len))
+      return nul(FAIL(c, "FIELD_RANGE", "the hex literal %s is not below the Goldilocks modulus 2^64 - 2^32 + 1", t->name));
+    if (nonzero && fg_is_zero(gv))
+      return nul(FAIL(c, "REFUSE_PARTIAL", "the literal 0 is not a value of NonZero (F Goldilocks): use nonZero, which gives an Option"));
+    w[0] = gv;
+  }
+  *type = hint;
+  return core_f_val(c, pid, w);
+}
+
+static const Core *nat_to_field(Checker *c, uint64_t n, const Value *f_ty, int nonzero, const Value *hint, const Value **type) {
+  Op pid = OP_FIELD_BN254;
+  if (!field_id_op(f_ty->args[0], &pid))
+    return nul(FAIL(c, "TYPE_MISMATCH", "a numeric literal needs a concrete FieldId: expected a term of type %s", show(c, hint)));
+  if (nonzero && n == 0u)
+    return nul(FAIL(c, "REFUSE_PARTIAL", "the literal 0 is not a value of %s: use nonZero, which gives an Option", show(c, hint)));
+  if (pid == OP_FIELD_GOLDILOCKS && n >= FG_MODULUS)
+    return nul(FAIL(c, "FIELD_RANGE", "the literal %llu is not below the Goldilocks modulus 2^64 - 2^32 + 1", (unsigned long long)n));
+  *type = hint;
+  return core_f_u64(c, pid, n);
+}
+
+static const Core *hex_to_digest(Checker *c, const Term *t, Op val_op_kind, const Value *hint, const Value **type) {
+  const char *hex = t->name + 2;
+  size_t digits = strlen(hex);
+  Op hid = OP_HASH_SHA256;
+  const Core *args[5];
+  uint32_t i;
+  if (!hash_id_op(hint->args[0], &hid))
+    return nul(FAIL(c, "TYPE_MISMATCH", "a hex literal needs a concrete HashId: expected a term of type %s", show(c, hint)));
+  if (digits != 64u)
+    return nul(FAIL(c, "BYTES_LEN", "the hex literal %s has %llu digits, but %s needs exactly 64", t->name, (unsigned long long)digits, show(c, hint)));
+  args[0] = op3(c, hid, 0, 0, NULL, NULL, NULL);
+  for (i = 0; i < 4u; i++) {
+    uint64_t w = 0;
+    uint32_t j;
+    for (j = 0; j < 8u; j++) {
+      uint32_t at = 8u * i + j;
+      uint64_t byte = (uint64_t)hex_digit_val(hex[2u * at]) * 16u + (uint64_t)hex_digit_val(hex[2u * at + 1u]);
+      w = (w << 8) | byte;
+    }
+    args[1u + i] = core_leaf(c, CORE_NAT, w);
+  }
+  *type = hint;
+  return core_op(c, val_op_kind, 0, 0, args, 5);
+}
+
+static const Core *hex_to_proof(Checker *c, const Term *t, const Value *hint, const Value **type) {
+  const char *hex = t->name + 2;
+  size_t digits = strlen(hex);
+  const Core *args[4];
+  uint32_t i;
+  if (digits != 64u)
+    return nul(FAIL(c, "BYTES_LEN", "the hex literal %s has %llu digits, but Proof needs exactly 64", t->name, (unsigned long long)digits));
+  for (i = 0; i < 4u; i++) {
+    uint64_t w = 0;
+    uint32_t j;
+    for (j = 0; j < 8u; j++) {
+      uint32_t at = 8u * i + j;
+      uint64_t byte = (uint64_t)hex_digit_val(hex[2u * at]) * 16u + (uint64_t)hex_digit_val(hex[2u * at + 1u]);
+      w = (w << 8) | byte;
+    }
+    args[i] = core_leaf(c, CORE_NAT, w);
+  }
+  *type = hint;
+  return core_op(c, OP_PROOF_VAL, 0, 0, args, 4);
+}
+
+static const Core *elab_hex(Checker *c, const Term *t, const Value *hint, const Value **type) {
+  const char *hex = t->name + 2;
+  uint64_t v = 0;
+  if (hint == NULL)
+    return nul(FAIL(c, "TYPE_INFER", "a hex literal needs a declared type Bytes n, Digest h, Root h, Proof, F p, NonZero A, U32 or U64 here"));
+  if (val_is(hint, OP_U32)) {
+    if (!hex_parse_word(hex, UINT32_MAX, &v))
+      return nul(FAIL(c, "WORD_RANGE", "the hex literal %s is larger than 4294967295, so it is not a value of U32", t->name));
+    *type = hint;
+    return core_leaf(c, CORE_NAT, v);
+  }
+  if (val_is(hint, OP_U64)) {
+    if (!hex_parse_word(hex, UINT64_MAX, &v))
+      return nul(FAIL(c, "WORD_RANGE", "the hex literal %s is larger than 2^64 - 1, so it is not a value of U64", t->name));
+    *type = hint;
+    return core_leaf(c, CORE_NAT, v);
+  }
+  if (val_is(hint, OP_BYTES)) {
+    const Core *words[1u + BYTES_MAX / 8u];
+    uint64_t digits = (uint64_t)strlen(hex);
+    uint64_t n;
+    uint64_t i;
+    if (hint->args[0]->kind != VAL_NAT)
+      return nul(FAIL(c, "TYPE_MISMATCH", "a hex literal needs a literal length: expected a term of type %s", show(c, hint)));
+    n = hint->args[0]->nat;
+    if (n > BYTES_MAX)
+      return nul(FAIL(c, "BYTES_RANGE", "Bytes %llu is longer than the %u byte bound", (unsigned long long)n, BYTES_MAX));
+    if (digits != 2u * n)
+      return nul(FAIL(c, "BYTES_LEN", "the hex literal %s has %llu digits, but Bytes %llu needs exactly %llu", t->name, (unsigned long long)digits, (unsigned long long)n, (unsigned long long)(2u * n)));
+    words[0] = core_leaf(c, CORE_NAT, n);
+    for (i = 0; i < (n + 7u) / 8u; i++) {
+      uint64_t w = 0;
+      uint64_t j;
+      for (j = 0; j < 8u; j++) {
+        uint64_t at = 8u * i + j;
+        uint64_t byte = at < n ? (uint64_t)hex_digit_val(hex[2u * at]) * 16u + (uint64_t)hex_digit_val(hex[2u * at + 1u]) : 0u;
+        w = (w << 8) | byte;
+      }
+      words[i + 1u] = core_leaf(c, CORE_NAT, w);
+    }
+    *type = hint;
+    return core_op(c, OP_BYTES_VAL, 0, 0, words, (uint32_t)(1u + (n + 7u) / 8u));
+  }
+  if (val_is(hint, OP_F))
+    return hex_to_field(c, t, hint, 0, hint, type);
+  if (val_is(hint, OP_DIGEST))
+    return hex_to_digest(c, t, OP_DIGEST_VAL, hint, type);
+  if (val_is(hint, OP_ROOT))
+    return hex_to_digest(c, t, OP_ROOT_VAL, hint, type);
+  if (val_is(hint, OP_PROOF))
+    return hex_to_proof(c, t, hint, type);
+  if (val_is(hint, OP_NONZERO)) {
+    const Value *base = hint->args[0];
+    if (val_is(base, OP_U32)) {
+      if (!hex_parse_word(hex, UINT32_MAX, &v))
+        return nul(FAIL(c, "WORD_RANGE", "the hex literal %s is larger than 4294967295, so it is not a value of NonZero U32", t->name));
+      if (v == 0u)
+        return nul(FAIL(c, "REFUSE_PARTIAL", "the literal 0 is not a value of NonZero U32: use nonZero, which gives an Option"));
+      *type = hint;
+      return core_leaf(c, CORE_NAT, v);
+    }
+    if (val_is(base, OP_U64)) {
+      if (!hex_parse_word(hex, UINT64_MAX, &v))
+        return nul(FAIL(c, "WORD_RANGE", "the hex literal %s is larger than 2^64 - 1, so it is not a value of NonZero U64", t->name));
+      if (v == 0u)
+        return nul(FAIL(c, "REFUSE_PARTIAL", "the literal 0 is not a value of NonZero U64: use nonZero, which gives an Option"));
+      *type = hint;
+      return core_leaf(c, CORE_NAT, v);
+    }
+    if (val_is(base, OP_F))
+      return hex_to_field(c, t, base, 1, hint, type);
+  }
+  return nul(FAIL(c, "TYPE_MISMATCH", "expected a term of type %s, found a hex literal", show(c, hint)));
+}
+
 static const Core *elab_inner(Checker *c, const Term *t, const Value *hint, const Value **type) {
   switch (t->kind) {
   case TERM_VAR:
   case TERM_APP:
     return elab_spine(c, t, hint, type);
+  case TERM_HEX:
+    return elab_hex(c, t, hint, type);
   case TERM_NAT:
-    if (!literal_ok(c, "a Nat literal"))
-      return NULL;
+    if (val_is(hint, OP_U32)) {
+      if (t->nat > UINT32_MAX)
+        return nul(FAIL(c, "WORD_RANGE", "the literal %llu is larger than 4294967295, so it is not a value of U32", (unsigned long long)t->nat));
+      *type = hint;
+      return core_leaf(c, CORE_NAT, t->nat);
+    }
+    if (val_is(hint, OP_U64)) {
+      *type = hint;
+      return core_leaf(c, CORE_NAT, t->nat);
+    }
+    if (val_is(hint, OP_FIN) && hint->args[0]->kind != VAL_NAT && guest(c))
+      return nul(FAIL(c, "FIN_RANGE", "the literal %llu is not a value of %s: the bound is not a literal", (unsigned long long)t->nat, show(c, hint)));
     if (val_is(hint, OP_FIN) && hint->args[0]->kind == VAL_NAT) {
       if (t->nat >= hint->args[0]->nat)
         return nul(FAIL(c, "FIN_RANGE", "the literal %llu is not below %llu, so it is not a value of Fin %llu", (unsigned long long)t->nat, (unsigned long long)hint->args[0]->nat, (unsigned long long)hint->args[0]->nat));
       *type = hint;
       return core_leaf(c, CORE_NAT, t->nat);
     }
-    /* REFUSE_PARTIAL site 3 (S3): a literal other than 0
-       checks as a NonZero Nat. */
-    if (val_is(hint, OP_NONZERO) && val_is(hint->args[0], OP_NAT)) {
-      if (t->nat == 0u)
-        return nul(FAIL(c, "REFUSE_PARTIAL", "the literal 0 is not a value of NonZero Nat: use nonZero, which gives an Option"));
-      *type = hint;
-      return core_leaf(c, CORE_NAT, t->nat);
+    if (val_is(hint, OP_F))
+      return nat_to_field(c, t->nat, hint, 0, hint, type);
+    /* REFUSE_PARTIAL site 3 (S3, S4 U2b, U2d): a literal other than 0
+       checks as NonZero Nat, NonZero U32, NonZero U64, or NonZero (F p). */
+    if (val_is(hint, OP_NONZERO)) {
+      const Value *base = hint->args[0];
+      if (val_is(base, OP_NAT)) {
+        if (!literal_ok(c, "a Nat literal"))
+          return NULL;
+        if (t->nat == 0u)
+          return nul(FAIL(c, "REFUSE_PARTIAL", "the literal 0 is not a value of NonZero Nat: use nonZero, which gives an Option"));
+        *type = hint;
+        return core_leaf(c, CORE_NAT, t->nat);
+      }
+      if (val_is(base, OP_U32)) {
+        if (t->nat == 0u)
+          return nul(FAIL(c, "REFUSE_PARTIAL", "the literal 0 is not a value of NonZero U32: use nonZero, which gives an Option"));
+        if (t->nat > UINT32_MAX)
+          return nul(FAIL(c, "WORD_RANGE", "the literal %llu is larger than 4294967295, so it is not a value of NonZero U32", (unsigned long long)t->nat));
+        *type = hint;
+        return core_leaf(c, CORE_NAT, t->nat);
+      }
+      if (val_is(base, OP_U64)) {
+        if (t->nat == 0u)
+          return nul(FAIL(c, "REFUSE_PARTIAL", "the literal 0 is not a value of NonZero U64: use nonZero, which gives an Option"));
+        *type = hint;
+        return core_leaf(c, CORE_NAT, t->nat);
+      }
+      if (val_is(base, OP_F))
+        return nat_to_field(c, t->nat, base, 1, hint, type);
     }
-    *type = nat_type(c);
-    return finish(c, core_leaf(c, CORE_NAT, t->nat), hint, type);
+    if (hint == NULL || val_is(hint, OP_NAT)) {
+      if (!literal_ok(c, "a Nat literal"))
+        return NULL;
+      *type = nat_type(c);
+      return finish(c, core_leaf(c, CORE_NAT, t->nat), hint, type);
+    }
+    if (!guest(c)) {
+      *type = nat_type(c);
+      return finish(c, core_leaf(c, CORE_NAT, t->nat), hint, type);
+    }
+    return nul(FAIL(c, "TYPE_MISMATCH", "expected a term of type %s, found a numeric literal", show(c, hint)));
   case TERM_LAM:
     return hint != NULL ? check_lam(c, t, hint, type) : infer_lam(c, t, type);
   case TERM_PI:
