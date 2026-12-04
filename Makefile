@@ -5,13 +5,20 @@ TCC ?= tcc
 CC ?= cc
 CFLAGS = -std=c99 -Wall -Werror -Isrc
 CLANG_FLAGS = -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only -Isrc
+# libtcc for langc build --native (S5 Q-S5-3, agent-lang D5). libtcc.a holds
+# Mach-O objects, so $(CC) links build/langc; TCC_LIB_DIR holds libtcc1.a and
+# include/.
+TCC_HOME ?= $(HOME)/.local
+TCC_FLAGS = -I"$(TCC_HOME)/include" -DTCC_LIB_DIR='"$(TCC_HOME)/lib/tcc"'
 BASE = src/db/fr.c src/db/poseidon2.c src/db/tree.c src/base/field.c src/base/sha256.c src/base/merkle.c
 FRONT = src/front/base.c src/front/lexer.c src/front/parser.c src/front/front.c src/front/eval.c src/front/check.c src/front/lower.c
-TARGET = src/wasm.c
+TARGET = src/wasm.c src/c99.c src/esm.c src/native.c
 SRC = src/main.c $(FRONT) $(BASE) $(TARGET)
 FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT)) $(BASE)
 PATH_TOOL = test/pathtool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT)) $(BASE)
 NOTRAP_TOOL = test/notraptool.c
+UB_TOOL = test/ubtool.c
+ESM_TOOL = test/esmtool.c
 # The codebase database of slice S3.
 DB = src/db/db.c src/db/store.c src/db/export.c src/db/query.c
 DB_TOOL = test/dbtool.c $(DB) $(BASE) $(filter-out src/front/lower.c,$(FRONT))
@@ -21,14 +28,20 @@ SQLITE_FLAGS = -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DQS=0
 
 .PHONY: build check check-clang clean probe-sqlite
 
-build: build/langc build/fronttool build/pathtool build/notraptool build/dbtool
+build: build/langc build/fronttool build/pathtool build/notraptool build/ubtool build/esmtool build/dbtool
 
 build/domain.c: domain/domain.lang gen/embed.c
 	mkdir -p build
 	$(TCC) -run gen/embed.c domain/domain.lang build/domain.c
 
-build/langc: $(SRC) $(DB) $(HEADERS) build/domain.c build/probe/sqlite3.o
-	$(TCC) $(CFLAGS) -Ivendor/sqlite -o build/langc $(SRC) $(DB) build/domain.c build/probe/sqlite3.o
+build/langc: $(SRC) $(DB) $(HEADERS) build/domain.c build/probe/sqlite3-cc.o
+	$(CC) $(CFLAGS) $(TCC_FLAGS) -Ivendor/sqlite -o build/langc $(SRC) $(DB) build/domain.c build/probe/sqlite3-cc.o "$(TCC_HOME)/lib/libtcc.a"
+
+# The tcc object of build/probe/sqlite3.o is ELF; the $(CC) link of
+# build/langc takes this Mach-O object.
+build/probe/sqlite3-cc.o: vendor/sqlite/sqlite3.c vendor/sqlite/sqlite3.h
+	mkdir -p build/probe
+	$(CC) $(SQLITE_FLAGS) -w -c -o build/probe/sqlite3-cc.o vendor/sqlite/sqlite3.c
 
 build/fronttool: $(FRONT_TOOL) $(HEADERS)
 	mkdir -p build
@@ -41,6 +54,14 @@ build/pathtool: $(PATH_TOOL) $(HEADERS)
 build/notraptool: $(NOTRAP_TOOL) $(HEADERS)
 	mkdir -p build
 	$(TCC) $(CFLAGS) -o build/notraptool $(NOTRAP_TOOL)
+
+build/ubtool: $(UB_TOOL)
+	mkdir -p build
+	$(TCC) $(CFLAGS) -o build/ubtool $(UB_TOOL)
+
+build/esmtool: $(ESM_TOOL)
+	mkdir -p build
+	$(TCC) $(CFLAGS) -o build/esmtool $(ESM_TOOL)
 
 build/dbtool: $(DB_TOOL) $(HEADERS) build/domain.c build/probe/sqlite3.o
 	mkdir -p build
@@ -59,14 +80,16 @@ probe-sqlite: build/probe/sqlite-probe
 	build/probe/sqlite-probe "$$tmp/notary.db"
 
 check-clang: build/domain.c
-	$(CC) $(CLANG_FLAGS) -Ivendor/sqlite $(SRC) $(DB) build/domain.c
+	$(CC) $(CLANG_FLAGS) $(TCC_FLAGS) -Ivendor/sqlite $(SRC) $(DB) build/domain.c
 	$(CC) $(CLANG_FLAGS) $(FRONT_TOOL)
 	$(CC) $(CLANG_FLAGS) $(PATH_TOOL)
 	$(CC) $(CLANG_FLAGS) $(NOTRAP_TOOL)
+	$(CC) $(CLANG_FLAGS) $(UB_TOOL)
+	$(CC) $(CLANG_FLAGS) $(ESM_TOOL)
 	$(CC) $(CLANG_FLAGS) -Ivendor/sqlite $(DB_TOOL) build/domain.c
 	$(CC) $(CLANG_FLAGS) -Ivendor/sqlite probe/sqlite-probe.c
 
-check: build/langc build/fronttool build/pathtool build/notraptool build/dbtool build/probe/sqlite-probe check-clang
+check: build/langc build/fronttool build/pathtool build/notraptool build/ubtool build/esmtool build/dbtool build/probe/sqlite-probe check-clang
 	sh test/gate.sh
 	sh test/review.sh
 	build/fronttool

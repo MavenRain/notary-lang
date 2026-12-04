@@ -164,6 +164,15 @@ check and eval (`src/base/`). `F BN254` is a core type in C, not a `Nat`
 eval, and the 14 S4 mutants are killed (14 of 14). The S1 probe baseline
 stays as recorded below.
 
+Status 2026-12-04 (S5): Q-S5-1 to Q-S5-4 are ruled. S5 adds the C99
+(`--c99`), native via in-process libtcc (`--native`) and ES module
+(`--esm`) targets alongside Wasm (`-o`), with `build/ubtool`,
+`build/esmtool`, clang UBSan and the 4-way differential grid (2001 cases
+x 4 targets, 0 mismatches). `build/langc` links with `$(CC)` against
+`build/probe/sqlite3-cc.o` and `libtcc.a`; the 7 tools stay on `$(TCC)`.
+27 of 27 non-equivalent S5 mutants are killed (1 equivalent, `M1`). The
+S1 probe baseline stays as recorded below.
+
 1. A program is one file, and the driver takes one path (section 2). From
    S3 the unit is the codebase database (`docs/PLAN.md` section 3); `langc
    add FILE` keeps the one-file input form.

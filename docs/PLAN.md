@@ -294,6 +294,15 @@ turns a gate row red (14 of 14 killed).
 | FHE op graph | a DAG of TFHE operations, with bootstraps after binary gates | a plain evaluator of the graph gives the eval results |
 | MPC circuit | circuit format open (Q-S7-2) | a plain evaluator of the circuit gives the eval results |
 
+S5 rulings (`notary-lang-work/USER-ASK.md`): Q-S5-1 accepts the S4 pin and
+adds `.kanon-replies/` to `.gitignore`. Q-S5-2 emits the current IR only
+on the 4 targets; the S4 base types stay refused on each target. Q-S5-3
+gives `langc build PROG {-o|--c99|--esm|--native} OUT`, one target for
+each call, and `$(CC)` links `build/langc` with `libtcc.a`. Q-S5-4 gives
+the C tools `build/ubtool` and `build/esmtool`, one clang UBSan grid run
+and the 4-way grid. S5 mutants (`notary-lang-work/s5/u5-mutants.md`): 27
+KILLED, 1 EQUIVALENT (`M1`, `nl_add` without `BigInt.asUintN`).
+
 ## 8. The agent surface
 
 | Item | Place |
@@ -326,7 +335,7 @@ turns a gate row red (14 of 14 killed).
 | S10 | `fmt`, `check --json`, `query`, `mcp`, `SKILL.md`, `AGENTS.md`, the README table, `docs/TOKENS.md` | `fmt` fixed point; MCP calls answer; the token table is reproducible |
 | S11 | Discovery and funding files, the OpenAPI description, the x402 endpoint, the registry entry | the 402 response carries the price; the files validate |
 
-Status 2026-12-03: slices S1 to S4 are complete (`SPEC.md` section 10). S5
+Status 2026-12-04: slices S1 to S5 are complete (`SPEC.md` section 10). S6
 is next.
 
 ## 10. Open questions (later slices)

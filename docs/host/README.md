@@ -1,14 +1,15 @@
 # TinyCC Wasm host kit
 
 This kit compiles a small typed language to a WebAssembly 1.0 module
-that uses multi-value results.
+that uses multi-value results, to a C99 source file, to a native
+executable or to an ES module (S5).
 One C99 program, `build/langc`, holds the parser, the checker, the
-evaluator, the lowering to a first-order IR and the Wasm writer.
-TinyCC builds it.
+evaluator, the lowering to a first-order IR and the 4 target writers.
+`$(CC)` links it with libtcc; TinyCC builds the other tools.
 
 ## Files
 
-These files make the language and its Wasm target:
+These files make the language and its 4 targets:
 
 - the front end: `src/front/`, `src/ir.h`, `src/target.h` and
   `src/main.c`
@@ -20,15 +21,20 @@ These files make the language and its Wasm target:
   the S4 round-trip and export-order files `type-order.lang`,
   `bytes-order.lang`, `field-roundtrip.lang`, `record-roundtrip.lang` and
   `s4-full-roundtrip.lang`) and its test tool `test/dbtool.c`
-- the target files: `src/wasm.c` and its opcode list `src/wasmop.h`
+- the target files: `src/wasm.c` and its opcode list `src/wasmop.h`,
+  `src/c99.h` and `src/c99.c`, `src/native.h` and `src/native.c`, and
+  `src/esm.h` and `src/esm.c`
 - the domain and its embed tool: `domain/` and `gen/`
 - the examples: `examples/` (including the 4 S4 examples `words.lang`,
   `field.lang`, `record.lang` and `zk.lang`)
 - the tests: `test/parse/`, `test/check/`, `test/eval/`, `test/ir/`,
   `test/notrap/`, `test/review.sh`, `test/fronttool.c`,
   `test/pathtool.c` and `test/notraptool.c`
-- the differential files: `test/grid.awk` and `test/run-wasm.mjs`. They
-  run in the S3 gate (see "Gate").
+- the S5 target scanners and fixtures: `test/ubtool.c` and
+  `test/ub/bad/`, `test/esmtool.c` and `test/esm/bad/`, and
+  `test/ir/s4-op.lang`
+- the differential files: `test/grid.awk`, `test/run-wasm.mjs` and
+  `test/run-esm.mjs`. They run in the gate (see "Gate").
 - the build and gate files: `Makefile`, `test/gate.sh` and `PIN`
 - the host docs: `docs/host/README.md`, `docs/host/CAPABILITY.md` and
   `formers/tcc-wasm.md`
@@ -44,13 +50,17 @@ make check-clang
 ```
 
 `build` runs `tcc -run gen/embed.c` to copy `domain/domain.lang` into
-`build/domain.c`. Then it builds `build/langc` with
-`tcc -std=c99 -Wall -Werror`. The domain is part of the executable.
+`build/domain.c`. Then it builds `build/probe/sqlite3-cc.o` with `$(CC)`
+and links `build/langc` with `$(CC)` against `build/probe/sqlite3-cc.o`
+and `$(TCC_HOME)/lib/libtcc.a` (with `-DTCC_LIB_DIR` in `TCC_FLAGS`,
+because `libtcc.a` is Mach-O and a TinyCC link fails). The 7 tools
+`fronttool`, `pathtool`, `notraptool`, `ubtool`, `esmtool`, `dbtool` and
+`sqlite-probe` stay on `$(TCC)`. The domain is part of the executable.
 `check-clang` compiles the same sources with
 `cc -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only`.
 `check` does both steps, then runs `test/gate.sh`.
-The gate needs `node`, `wasm-validate`, `wasm-objdump` and `wat2wasm` on
-the `PATH`.
+The gate needs `cc`, `clang`, `node`, `wasm-validate`, `wasm-objdump`
+and `wat2wasm` on the `PATH`.
 `PIN` records the tool versions of the last GREEN gate.
 The build and the gate need no network access.
 
@@ -86,7 +96,7 @@ build/langc check PROG
 build/langc eval PROG NAME [ARGS...]
 build/langc ir PROG
 build/langc abi PROG
-build/langc build PROG -o OUT [--runtime]
+build/langc build PROG {-o OUT [--runtime] | --c99 OUT | --esm OUT | --native OUT}
 build/langc [--db PATH] add PROG
 build/langc [--db PATH] export DIR
 build/langc [--db PATH] rename OLD NEW
@@ -102,8 +112,10 @@ PATH`, default `notary.db` in the current directory). The README section
   number. An entry has no trap (see "No traps").
 - `ir` prints the first-order IR. It has one `func` for each entry.
 - `abi` prints the name of each entry, one for each line.
-- `build` writes the Wasm module to `OUT`. On this target, `--runtime`
-  gives the same bytes.
+- `build` writes one target per call: a Wasm module (`-o OUT`), a C99
+  source file (`--c99 OUT`), a native executable (`--native OUT`) or an
+  ES module (`--esm OUT`). On Wasm, `--runtime` gives the same bytes.
+  Passing two targets or an unknown flag gives a usage error (exit 2).
 
 The exit status is 0 for success, 1 for a refused program and 2 for a
 usage or IO error. A diagnostic on stderr has the form
@@ -145,7 +157,9 @@ total, and a value is one word with no trap flag. `natAdd` and
 `natMul` take the evidence that the result fits, and `addFits` and
 `mulFits` give `none` on an overflow. The divisor of `natDiv` and `natMod` is a
 `NonZero Nat`, so the checker refuses a literal 0 with `REFUSE_PARTIAL`.
-`langc eval` and the Wasm module give the same value for each entry.
+`langc eval` and all 4 targets give the same value for each entry. S4
+base types are refused with `REFUSE_LOWER` during lowering before any
+target writer runs.
 
 The Wasm writer emits no trap form:
 
@@ -158,10 +172,34 @@ The Wasm writer emits no trap form:
   allocator has no `call`. Thus the call depth of an entry is at most 2
   frames.
 
-`test/notraptool.c` reads each built module and refuses each of these
-forms. The differential row runs each case on the module and compares
-the result with the `langc eval` result. It runs node in the S3 gate.
-A `trap` result on either side fails the gate.
+`test/notraptool.c` reads each built Wasm module and refuses each of
+these forms.
+
+The S5 targets enforce the same no-trap contract:
+
+- C99 (`src/c99.c`): unsigned `uint64_t` words with `ADD` and `MUL`
+  wrapping mod 2^64, guarded `DIV` and `MOD` returning 0 on a divisor of
+  0, a fixed `static uint64_t nl_heap[W]` buffer, and a Flag argument
+  `>= 2` returning status 1 (`Refused`) without running the body. The
+  driver between `notary-c99-driver-begin` and `notary-c99-driver-end`
+  reads one `NAME ARGS` line per call and prints a number, `Refused` or
+  `status N`. `test/ubtool.c` (`build/ubtool`) scans the generated C99
+  code for UB forms, and the gate also compiles and runs each module
+  under clang UBSan.
+- Native (`src/native.c`): writes the same C99 text into
+  `open_memstream` and links an executable in process with libtcc
+  (`TCC_OUTPUT_EXE`), with no C file on disk; a libtcc fault reports one
+  `BUILD_TCC` line.
+- ES module (`src/esm.c`): unsigned 64-bit `BigInt` words with
+  `BigInt.asUintN(64, ...)` for `ADD` and `MUL`, the same zero guard on
+  `/` and `%`, a fixed `BigUint64Array` heap, `[status, value]` exports
+  where a Flag `> 1n` gives `[1n, 0n]`, and no `throw`. `test/esmtool.c`
+  (`build/esmtool`) scans each generated module for `throw` and other
+  banned forms.
+
+The differential row runs each case across `wasm`, `c99-cc`, `c99-tcc`,
+`c99-ubsan`, `native` and `esm` and compares every result with
+`langc eval`. A trap, throw, signal or non-zero exit fails the gate.
 
 The lowering lowers a value one time in a block. The blocks in that
 block use the same result, but the two arms of a branch do not share
@@ -219,7 +257,15 @@ how to replace the sample domain.
 | `notrap bad rows: 9 checked` | `build/notraptool` refuses each module of `test/notrap/bad/` (`wat2wasm` makes it from its `.wat` file): exit 1 and the message of its line in `test/notrap/bad/expect.txt`. The 9 modules have `unreachable`, `memory.grow`, an `i64.div_u` and an `i64.rem_u` with no guard, a memory maximum above the minimum, a memory with no maximum, `i32.add` (an opcode that is not in `src/wasmop.h`), a `call` in function 0 (the allocator) and a `call` whose target is not function 0 |
 | `spine evals: 10 checked` | `langc --kit eval` gives each eval of `test/ir/spine.lang` at 4 |
 | `wasm: 38 modules valid` | all examples, `test/ir/natops.lang`, `test/ir/block.lang` and `test/ir/proof-trap.lang` pass validation and `build/notraptool` |
-| `differential: 2001 cases, 0 mismatches` | node and `langc eval` agree on every grid case; a `trap` fails |
+| `c99: 38 modules built` | all 38 modules emit C99 (`--c99`) and build with `cc -std=c99 -Wall -Wextra -Werror` and `tcc -std=c99 -Wall -Werror` |
+| `ub modules: 38 checked` | `build/ubtool` accepts all 38 generated C99 modules |
+| `ubsan: 38 modules, 0 reports` | all 38 C99 modules build and run under clang UBSan (`-fsanitize=undefined,integer -fno-sanitize=unsigned-integer-overflow -fno-sanitize-recover=all`) with zero reports |
+| `native: 38 built` | all 38 modules build native executables in process via `--native` (libtcc) |
+| `esm: 38 modules` | all 38 modules emit ES modules (`--esm`) |
+| `esm modules: 38 checked` | `build/esmtool` accepts all 38 generated ES modules |
+| `differential: 2001 cases x 4 targets, 0 mismatches` | `langc eval` and all 6 columns (`wasm`, `c99-cc`, `c99-tcc`, `c99-ubsan`, `native`, `esm`) agree on every grid case; a trap, throw, signal or non-zero exit fails |
+| `ub bad rows: 21 checked` | `build/ubtool` refuses each of the 21 bad C99 fixtures in `test/ub/bad/` with its message in `test/ub/bad/expect.txt` |
+| `esm bad rows: 13 checked` | `build/esmtool` refuses each of the 13 bad ES module fixtures in `test/esm/bad/` with its message in `test/esm/bad/expect.txt` |
 | `sqlite: PROBE OK sqlite 3.54.1 tables 5 defs 1 foreign_keys 0` | `build/probe/sqlite-probe` makes the schema in a fresh file, writes and reads one `defs` row; the S1 baseline (`foreign_keys 0`) |
 | `db rows: 21 checked` | the codebase database rows (1) to (19) with the export-alias check and (8b): the Poseidon2 KAT, the hash pin, alpha-equal and changed hashes, foreign keys, export then add, export database alias, refused add, repoint and re-check, rename, query, busy fault, `ROLLBACK`, term and type export order, and S4 Words, Field, Record and ZK round-trips (`build/dbtool`, `test/db/`) |
 | `gate: 0 failures` | the sum of all failures of `test/gate.sh` |
@@ -227,11 +273,14 @@ how to replace the sample domain.
 | `domain regressions: passed` | `build/fronttool` (the domain declaration rows) passes |
 | `path regressions: passed` | `build/pathtool` (the path rows) passes |
 
-The gate also checks the usage and IO exit codes, five `eval` refusals and
+The gate also checks the usage and IO exit codes (including two targets on
+one `build` call and `--bogus`), five `eval` refusals, S4 `REFUSE_LOWER`
+on `test/ir/s4-op.lang` for each target, the `BUILD_TCC` fault row, and
 the absence of em-dashes and en-dashes outside `design/DESIGN.md`. It
 checks memory 0 of the modules of `test/ir/natops.lang` and
 `examples/functions.lang` (0 heap words): 1 page, minimum = maximum.
-`langc eval` prints `Refused` with exit 0 for a Flag of 2 (`pick 2 4 9`).
+Across all 6 execution columns, `pick 2 4 9` prints `Refused` (exit 0 in
+`langc eval`), and `fits` `addOr 18446744073709551616 1` gives `1`.
 An argument that is not a number stays `EVAL_ARGS` (`pick 2 x 9`). The doc
 check of lang-template (`perl bin/doc-check.pl` with this repository as
 the root) reports only the 2 dash lines of `design/DESIGN.md` (51 and 73),
@@ -241,8 +290,10 @@ A bare slice tag in this file or in a ported source comment, such as
 `(S3)` in `src/ir.h`, names a slice of the source lineage (rampart-lang),
 not a slice of `docs/PLAN.md`.
 
-The differential grid runs at S3. `test/grid.awk` makes cases from each
-module's IR; node and `langc eval` must agree on every result.
+The differential grid runs across all 4 targets (`wasm`, `c99-cc`,
+`c99-tcc`, `c99-ubsan`, `native`, `esm`). `test/grid.awk` makes cases from
+each module's IR; every target column and `langc eval` must agree on every
+result.
 
 ## Known limits
 
@@ -253,13 +304,15 @@ module's IR; node and `langc eval` must agree on every result.
   declared type.
 - A definition with a `List`, `Prod` or other non-scalar result is not an
   entry. `ir` and `abi` skip it.
-- `langc eval` stops after 20000000 steps (`EVAL_FUEL`). The Wasm module
-  has no step limit, so a large loop count can run on Wasm and stop in
-  `eval`. The grid of `test/grid.awk` uses large values only for
-  entries with no loop.
-- The arena of `langc` stops at 1 GiB. The Wasm memory has a fixed size:
-  minimum = maximum = the pages of the largest heap bound of an entry, at
-  least 1 page. An entry with no static heap bound refuses
-  (`REFUSE_LOWER`, `test/ir/spine.lang`).
+- `langc eval` stops after 20000000 steps (`EVAL_FUEL`). The 4 compiled
+  targets have no step limit, so a large loop count can run on a target
+  and stop in `eval`. The grid of `test/grid.awk` uses large values only
+  for entries with no loop.
+- The arena of `langc` stops at 1 GiB. Each target uses a fixed static
+  heap sized to the largest heap bound of an entry (on Wasm, memory
+  minimum = maximum = the pages of that bound, at least 1 page). An entry
+  with no static heap bound refuses (`REFUSE_LOWER`,
+  `test/ir/spine.lang`), and S4 base types refuse lowering
+  (`REFUSE_LOWER`, `test/ir/s4-op.lang`) on all 4 targets until S6/S7/S9.
 - Source files are at most 1 MiB. `Nat` literals are at most
   18446744073709551615.

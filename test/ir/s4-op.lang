@@ -1,0 +1,2 @@
+-- S5 U3 (Q-S5-2): S4 base operation inside a scalar entry is refused by lowering before any target writer runs.
+def useBool : Flag -> Nat := fun f => boolIf (flagIf f true false) 1 0

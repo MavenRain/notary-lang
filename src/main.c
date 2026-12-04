@@ -5,12 +5,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "c99.h"
 #include "db/store.h"
 #include "db/export.h"
 #include "db/query.h"
+#include "esm.h"
 #include "front/check.h"
 #include "front/front.h"
 #include "front/lower.h"
+#include "native.h"
 #include "target.h"
 
 #define ARENA_LIMIT_BYTES ((size_t)1 << 30)
@@ -27,12 +30,21 @@ typedef enum {
   CMD_QUERY, /* notary-lang S3 U4 */
 } Command;
 
+typedef enum {
+  BUILD_NONE,
+  BUILD_WASM,
+  BUILD_C99,
+  BUILD_ESM,
+  BUILD_NATIVE,
+} BuildTarget;
+
 typedef struct {
   Command command;
   const char *prog_path;
   const char *entry;
   char **args;
   int arg_count;
+  BuildTarget target;
   const char *out_path;
   int runtime;
   CheckMode mode; /* orbit-lang S3: --kit selects the kit mode */
@@ -54,12 +66,22 @@ static const struct {
   {"query", CMD_QUERY},
 };
 
+static const struct {
+  const char *flag;
+  BuildTarget target;
+} BUILD_TARGETS[] = {
+  {"-o", BUILD_WASM},
+  {"--c99", BUILD_C99},
+  {"--esm", BUILD_ESM},
+  {"--native", BUILD_NATIVE},
+};
+
 static int usage(FILE *err) {
   fputs("usage: langc [--kit] check PROG\n"
         "       langc [--kit] eval PROG NAME [ARGS...]\n"
         "       langc [--kit] ir PROG\n"
         "       langc [--kit] abi PROG\n"
-        "       langc [--kit] build PROG -o OUT [--runtime]\n"
+        "       langc [--kit] build PROG {-o OUT [--runtime] | --c99 OUT | --esm OUT | --native OUT}\n"
         "       langc [--kit] [--db PATH] add PROG\n"
         "       langc [--db PATH] export DIR\n"
         "       langc [--db PATH] rename OLD NEW\n"
@@ -79,16 +101,44 @@ static int find_command(const char *word, Command *out) {
   return 0;
 }
 
+static int find_build_target(const char *flag, BuildTarget *out) {
+  for (size_t i = 0; i < sizeof BUILD_TARGETS / sizeof BUILD_TARGETS[0]; i++) {
+    if (strcmp(BUILD_TARGETS[i].flag, flag) == 0) {
+      *out = BUILD_TARGETS[i].target;
+      return 1;
+    }
+  }
+  return 0;
+}
+
 static int parse_build_options(int argc, char **argv, Options *opt, Diag *diag) {
   for (int i = 3; i < argc; i++) {
-    int is_out = strcmp(argv[i], "-o") == 0 && i + 1 < argc;
-    int is_runtime = strcmp(argv[i], "--runtime") == 0;
-    if (!is_out && !is_runtime) return diag_fail(diag, "USAGE", NULL, "unknown build argument '%s'", argv[i]);
-    opt->out_path = is_out ? argv[i + 1] : opt->out_path;
-    opt->runtime |= is_runtime;
-    i += is_out;
+    BuildTarget target;
+    if (find_build_target(argv[i], &target)) {
+      if (opt->target != BUILD_NONE) {
+        return diag_fail(diag, "USAGE", NULL, "build takes one target");
+      }
+      BuildTarget next_target;
+      if (i + 1 >= argc || find_build_target(argv[i + 1], &next_target) || strcmp(argv[i + 1], "--runtime") == 0) {
+        return diag_fail(diag, "USAGE", NULL, "build flag '%s' needs an output path", argv[i]);
+      }
+      opt->target = target;
+      opt->out_path = argv[++i];
+      continue;
+    }
+    if (strcmp(argv[i], "--runtime") == 0) {
+      opt->runtime = 1;
+      continue;
+    }
+    return diag_fail(diag, "USAGE", NULL, "unknown build argument '%s'", argv[i]);
   }
-  return opt->out_path != NULL ? 1 : diag_fail(diag, "USAGE", NULL, "build needs -o OUT");
+  if (opt->target == BUILD_NONE) {
+    return diag_fail(diag, "USAGE", NULL, "build takes one of -o OUT, --c99 OUT, --esm OUT and --native OUT");
+  }
+  if (opt->runtime && opt->target != BUILD_WASM) {
+    return diag_fail(diag, "USAGE", NULL, "--runtime is valid only with -o OUT");
+  }
+  return 1;
 }
 
 static int parse_options(int argc, char **argv, Options *opt, Diag *diag) {
@@ -162,10 +212,28 @@ static int run_target(const Options *opt, Machine *machine, Diag *diag) {
     case CMD_EXPORT:
       break;
   }
-  out = fopen(opt->out_path, "wb");
-  if (out == NULL) return diag_fail(diag, "IO", NULL, "cannot write '%s'", opt->out_path) + 1;
-  ok = target_write(&prog, opt->runtime ? TARGET_PART_RUNTIME : TARGET_PART_MAIN, out, stderr);
-  return fclose(out) == 0 && ok ? 0 : 1;
+  switch (opt->target) {
+    case BUILD_WASM:
+      out = fopen(opt->out_path, "wb");
+      if (out == NULL) return diag_fail(diag, "IO", NULL, "cannot write '%s'", opt->out_path) + 1;
+      ok = target_write(&prog, opt->runtime ? TARGET_PART_RUNTIME : TARGET_PART_MAIN, out, stderr);
+      return fclose(out) == 0 && ok ? 0 : 1;
+    case BUILD_C99:
+      out = fopen(opt->out_path, "wb");
+      if (out == NULL) return diag_fail(diag, "IO", NULL, "cannot write '%s'", opt->out_path) + 1;
+      ok = c99_write(&prog, out, stderr);
+      return fclose(out) == 0 && ok ? 0 : 1;
+    case BUILD_ESM:
+      out = fopen(opt->out_path, "wb");
+      if (out == NULL) return diag_fail(diag, "IO", NULL, "cannot write '%s'", opt->out_path) + 1;
+      ok = esm_write(&prog, out, stderr);
+      return fclose(out) == 0 && ok ? 0 : 1;
+    case BUILD_NATIVE:
+      return native_write(&prog, opt->out_path, stderr) ? 0 : 1;
+    case BUILD_NONE:
+      return 1;
+  }
+  return 1;
 }
 
 /* notary-lang S3 U3 (Q-S3-6 (a)): the re-check context of add. */

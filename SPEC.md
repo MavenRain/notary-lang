@@ -159,6 +159,36 @@ Other entries return one i64. Types and universes erase. Proof
 contents erase with no trap flag (S2). A `Proof` of the ZK
 group is data, not an erased proof.
 
+S5 adds three targets of the same IR (Q-S5-2, Q-S5-3). One call of
+`langc build PROG` writes one target: `-o OUT` (Wasm), `--c99 OUT`,
+`--native OUT` or `--esm OUT`. Each target keeps the static heap bound
+of the IR and the entry ABI of Wasm.
+
+- C99 (`src/c99.c`): one portable source file. Each `Nat` and `Flag`
+  value is a `uint64_t`. `ADD` and `MUL` wrap modulo 2^64. `DIV` and
+  `MOD` give 0 for a divisor of 0. The heap is one
+  `static uint64_t nl_heap[W]`, where W is the largest heap bound of an
+  entry. A `Flag` argument of 2 or more sets the status to 1 (`Refused`)
+  and the body does not run. A fixed driver between the markers
+  `notary-c99-driver-begin` and `notary-c99-driver-end` reads one
+  `NAME ARGS` line on stdin for each call. `build/ubtool` scans the
+  text for undefined behavior forms.
+- Native (`src/native.c`): `build/langc` writes the C99 text to a memory
+  stream and compiles it in process with libtcc (`TCC_OUTPUT_EXE`). No C
+  file goes to the disk. A libtcc fault gives one `BUILD_TCC` line.
+- ES module (`src/esm.c`): one standalone module. Each value is an
+  unsigned 64-bit `BigInt`. `ADD` and `MUL` wrap with
+  `BigInt.asUintN(64, ...)`, and `DIV` and `MOD` have the same zero
+  guard. The heap is one `BigUint64Array`. Each exported entry returns
+  `[status, value]`. A `Flag` argument above 1 gives `[1n, 0n]`. The
+  module has no `throw`. `build/esmtool` scans the text.
+
+No target has a trap, undefined behavior or a `throw` on a lowered
+program. The S4 base types stay refused on each target (Q-S5-2): IR
+lowering (`REFUSE_LOWER`) refuses them before a writer runs, and
+`test/gate.sh` has one refusal row for each target. Their target
+encodings go to slices S6, S7 and S9.
+
 The targets of `docs/PLAN.md` section 7, with the slice of each:
 
 | Target | Form | Slice |
@@ -179,7 +209,7 @@ An instance is a top-level definition whose type is a data type (F14).
 | `Flag` | 0 or 1 in an i64 |
 | A data type | the heap form of `docs/host/README.md` |
 | A definition hash | 32 bytes, big-endian (`docs/PLAN.md` section 3) |
-| The base types of section 5 | S4 gives check and eval only; S4 types are not Wasm entry types (non-`Nat`/`Flag` definitions are skipped during lowering), and IR lowering (`src/front/lower.c`, `REFUSE_LOWER`) refuses any residual S4 operation inside a lowered `Nat`/`Flag` entry; target encodings: not ruled (slices S5, S7, S9) |
+| The base types of section 5 | S4 gives check and eval only; S4 types are not entry types on any target (non-`Nat`/`Flag` definitions are skipped during lowering), and IR lowering (`src/front/lower.c`, `REFUSE_LOWER`) refuses any residual S4 operation inside a lowered `Nat`/`Flag` entry, for each S5 target (Q-S5-2); target encodings: slices S6, S7 and S9 |
 
 ## 8. Host and target
 
@@ -211,10 +241,21 @@ tree bytes and the 32-byte hash of its type. `test/gate.sh` prints
 `db rows: 21 checked`. The S1 probe baseline above (`foreign_keys 0`) does
 not change: the probe opens a connection without the pragma.
 
-Each module in the differential gate (`test/gate.sh`) passes
+S5 changes the host build of `build/langc` only (Q-S5-3). The libtcc
+archive `libtcc.a` holds Mach-O objects, and a TinyCC link of it fails.
+Thus `$(CC)` links `build/langc` with `libtcc.a` and
+`build/probe/sqlite3-cc.o` (the same SQLite amalgamation, compiled by
+`$(CC)`). All other tools stay on TinyCC.
+
+Each Wasm module in the differential gate (`test/gate.sh`) passes
 `wasm-validate`, `wasm-objdump -x` and the opcode scan in
-`build/notraptool`. The Wasm and evaluator results must agree on each
-case. A trap in either result fails the gate. Kit rule R2 prohibits
+`build/notraptool`. Each C99 module passes `build/ubtool` and builds
+with `cc -std=c99 -Wall -Wextra -Werror` and `tcc -std=c99 -Wall -Werror`.
+One clang UBSan build of each C99 module runs the grid. Each ES module
+passes `build/esmtool`. On each case, the results of the 6 columns
+(`wasm`, `c99-cc`, `c99-tcc`, `c99-ubsan`, `native`, `esm`) must agree
+with the evaluator. A trap, a signal, a `throw` or a nonzero exit fails
+the gate. Kit rule R2 prohibits
 programs from declaring axioms.
 
 ## 9. Open items
@@ -318,4 +359,17 @@ definition waits for its type dependencies. The 14 mutants of
 `notary-lang-work/s4/u5-mutants.md` each turn a row red (14 of 14 killed).
 The gate gives 35 examples, 21 parse refusals, 207 check refusals, 193
 evals, 38 wasm rows, 2001 differential rows with 0 failures and 21 db rows.
-S5 is next.
+
+Status 2026-12-04: S5 is complete. The USER ruled Q-S5-1 to Q-S5-4. The
+current IR has 4 run targets: Wasm (`-o`), C99 (`--c99`), native
+(`--native`, libtcc in process) and ES module (`--esm`). `build/ubtool`
+and `build/esmtool` scan the C99 and ES module text, and one clang UBSan
+build of each C99 module gives 0 reports. The differential grid gives
+2001 cases x 4 targets with 0 mismatches. The S4 base types stay refused
+on each target. Of the 28 mutants of `notary-lang-work/s5/u5-mutants.md`,
+27 turn a row red and 1 (`M1`, `nl_add` without `BigInt.asUintN`) is
+equivalent on each lowered program, because `OP_NAT_ADD` requires
+`AddFits` evidence. The gate gives 35 examples, 21 parse refusals, 207
+check refusals, 193 evals, 38 wasm rows, 38 c99 modules, 38 ubtool
+modules, 38 ubsan modules, 38 native builds, 38 esm modules, 21 ub bad
+rows, 13 esm bad rows and 21 db rows. S6 is next.

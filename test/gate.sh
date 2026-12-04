@@ -276,11 +276,20 @@ sizeTrap 4
 EOF
 echo "spine evals: $spineevals checked"
 
-# The Wasm target: each module builds and is valid. Then the differential:
-# on the grid of test/grid.awk, node and `langc eval` give the same result
-# for each entry. A trap on either side fails (Q-S2-5 (a)). The stderr of
-# eval stays separate from stdout. A file in test/ir/ takes --kit.
+# Target grid (S5 U2/U3): per-target column runner (Wasm and C99 via cc, tcc
+# and clang UBSan, native via libtcc, and ES module). On the grid of
+# test/grid.awk, each target column gives the same result as `langc eval` for
+# each entry. A trap, throw, signal or nonzero exit on either side fails
+# (Q-S2-5 (a)). The stderr of eval stays separate from stdout. A file in
+# test/ir/ takes --kit.
 wasms=0
+c99s=0
+ubmods=0
+ubsanmods=0
+ubsanreports=0
+natives=0
+esms=0
+esmmods=0
 cases=0
 mismatches=0
 difkit() {
@@ -289,16 +298,170 @@ difkit() {
     *) kit examples/kit.txt "$(basename "$1")" ;;
   esac
 }
-for f in examples/*.lang test/ir/natops.lang test/ir/block.lang test/ir/proof-trap.lang; do
-  w="$tmp/$(basename "$f" .lang).wasm"
+grid_col_wasm() {
+  gw_file="$1"
+  gw_base="$2"
+  gw_out="$3"
+  gw_w="$tmp/$gw_base.wasm"
   wasms=$((wasms + 1))
-  if ! build/langc $(difkit "$f") build "$f" -o "$w" 2>"$tmp/w.err" || ! wasm-validate "$w" 2>>"$tmp/w.err" ||
-    ! build/notraptool "$w" 2>>"$tmp/w.err" ||
-    ! wasm-objdump -x "$w" >/dev/null 2>>"$tmp/w.err"; then
-    echo "FAIL wasm $f: $(head -n 1 "$tmp/w.err")"
+  if ! build/langc $(difkit "$gw_file") build "$gw_file" -o "$gw_w" 2>"$tmp/w.err" ||
+    ! wasm-validate "$gw_w" 2>>"$tmp/w.err" ||
+    ! build/notraptool "$gw_w" 2>>"$tmp/w.err" ||
+    ! wasm-objdump -x "$gw_w" >/dev/null 2>>"$tmp/w.err"; then
+    echo "FAIL wasm $gw_file: $(head -n 1 "$tmp/w.err")"
     fail=$((fail + 1))
-    continue
+    return 1
   fi
+  if ! node test/run-wasm.mjs "$gw_w" - <"$tmp/cases.txt" >"$gw_out" 2>"$tmp/w.err"; then
+    echo "FAIL node $gw_file: $(head -n 1 "$tmp/w.err")"
+    fail=$((fail + 1))
+    return 1
+  fi
+  return 0
+}
+grid_col_c99_cc() {
+  gcc_file="$1"
+  gcc_base="$2"
+  gcc_out="$3"
+  gcc_c="$tmp/$gcc_base.c"
+  gcc_bin="$tmp/$gcc_base.c99-cc"
+  c99_cc_built=0
+  if ! build/langc $(difkit "$gcc_file") build "$gcc_file" --c99 "$gcc_c" 2>"$tmp/c.err"; then
+    echo "FAIL c99 emit $gcc_file: $(head -n 1 "$tmp/c.err")"
+    fail=$((fail + 1))
+    return 1
+  fi
+  ubmods=$((ubmods + 1))
+  gcc_ub_rc=0
+  gcc_ub=$(build/ubtool "$gcc_c" 2>&1) || gcc_ub_rc=$?
+  if [ "$gcc_ub_rc" -ne 0 ] || [ -n "$gcc_ub" ]; then
+    echo "FAIL ub $gcc_file: want exit 0 and no output, got exit $gcc_ub_rc: $gcc_ub"
+    fail=$((fail + 1))
+    return 1
+  fi
+  if ! cc -std=c99 -Wall -Wextra -Werror "$gcc_c" -o "$gcc_bin" 2>"$tmp/c.err"; then
+    echo "FAIL c99-cc build $gcc_file: $(head -n 1 "$tmp/c.err")"
+    fail=$((fail + 1))
+    return 1
+  fi
+  c99_cc_built=1
+  if ! "$gcc_bin" <"$tmp/cases.txt" >"$gcc_out" 2>"$tmp/c.err"; then
+    echo "FAIL c99-cc run $gcc_file: $(head -n 1 "$tmp/c.err")"
+    fail=$((fail + 1))
+    return 1
+  fi
+  return 0
+}
+grid_col_c99_tcc() {
+  gct_file="$1"
+  gct_base="$2"
+  gct_out="$3"
+  gct_c="$tmp/$gct_base.c"
+  gct_bin="$tmp/$gct_base.c99-tcc"
+  [ -f "$gct_c" ] || return 1
+  if ! tcc -std=c99 -Wall -Werror "$gct_c" -o "$gct_bin" 2>"$tmp/c.err"; then
+    echo "FAIL c99-tcc build $gct_file: $(head -n 1 "$tmp/c.err")"
+    fail=$((fail + 1))
+    return 1
+  fi
+  if [ "$c99_cc_built" -eq 1 ]; then
+    c99s=$((c99s + 1))
+  fi
+  if ! "$gct_bin" <"$tmp/cases.txt" >"$gct_out" 2>"$tmp/c.err"; then
+    echo "FAIL c99-tcc run $gct_file: $(head -n 1 "$tmp/c.err")"
+    fail=$((fail + 1))
+    return 1
+  fi
+  return 0
+}
+grid_col_c99_ubsan() {
+  gcu_file="$1"
+  gcu_base="$2"
+  gcu_out="$3"
+  gcu_c="$tmp/$gcu_base.c"
+  gcu_bin="$tmp/$gcu_base.c99-ubsan"
+  [ -f "$gcu_c" ] || return 1
+  if ! clang -std=c99 -fsanitize=undefined,integer -fno-sanitize=unsigned-integer-overflow -fno-sanitize-recover=all "$gcu_c" -o "$gcu_bin" 2>"$tmp/ub.err"; then
+    echo "FAIL ubsan build $gcu_file: $(head -n 1 "$tmp/ub.err")"
+    fail=$((fail + 1))
+    return 1
+  fi
+  ubsanmods=$((ubsanmods + 1))
+  if ! "$gcu_bin" <"$tmp/cases.txt" >"$gcu_out" 2>"$tmp/ub.err" || [ -s "$tmp/ub.err" ]; then
+    ubsanreports=$((ubsanreports + 1))
+    echo "FAIL ubsan run $gcu_file: $(head -n 1 "$tmp/ub.err")"
+    fail=$((fail + 1))
+    return 1
+  fi
+  return 0
+}
+grid_col_native() {
+  gn_file="$1"
+  gn_base="$2"
+  gn_out="$3"
+  gn_bin="$tmp/$gn_base.native"
+  if ! build/langc $(difkit "$gn_file") build "$gn_file" --native "$gn_bin" 2>"$tmp/n.err"; then
+    echo "FAIL native build $gn_file: $(head -n 1 "$tmp/n.err")"
+    fail=$((fail + 1))
+    return 1
+  fi
+  natives=$((natives + 1))
+  if ! "$gn_bin" <"$tmp/cases.txt" >"$gn_out" 2>"$tmp/n.err"; then
+    echo "FAIL native run $gn_file: $(head -n 1 "$tmp/n.err")"
+    fail=$((fail + 1))
+    return 1
+  fi
+  return 0
+}
+grid_col_esm() {
+  ge_file="$1"
+  ge_base="$2"
+  ge_out="$3"
+  ge_mjs="$tmp/$ge_base.mjs"
+  if ! build/langc $(difkit "$ge_file") build "$ge_file" --esm "$ge_mjs" 2>"$tmp/e.err"; then
+    echo "FAIL esm emit $ge_file: $(head -n 1 "$tmp/e.err")"
+    fail=$((fail + 1))
+    return 1
+  fi
+  esms=$((esms + 1))
+  esmmods=$((esmmods + 1))
+  ge_sc_rc=0
+  ge_sc=$(build/esmtool "$ge_mjs" 2>&1) || ge_sc_rc=$?
+  if [ "$ge_sc_rc" -ne 0 ] || [ -n "$ge_sc" ]; then
+    echo "FAIL esm scan $ge_file: want exit 0 and no output, got exit $ge_sc_rc: $ge_sc"
+    fail=$((fail + 1))
+    return 1
+  fi
+  if ! node test/run-esm.mjs "$ge_mjs" - <"$tmp/cases.txt" >"$ge_out" 2>"$tmp/e.err"; then
+    echo "FAIL esm run $ge_file: $(head -n 1 "$tmp/e.err")"
+    fail=$((fail + 1))
+    return 1
+  fi
+  return 0
+}
+grid_col() {
+  gc_target="$1"
+  gc_file="$2"
+  gc_base="$3"
+  gc_got="$tmp/got-$gc_target.txt"
+  case "$gc_target" in
+    wasm) grid_col_wasm "$gc_file" "$gc_base" "$gc_got" || return 0 ;;
+    c99-cc) grid_col_c99_cc "$gc_file" "$gc_base" "$gc_got" || return 0 ;;
+    c99-tcc) grid_col_c99_tcc "$gc_file" "$gc_base" "$gc_got" || return 0 ;;
+    c99-ubsan) grid_col_c99_ubsan "$gc_file" "$gc_base" "$gc_got" || return 0 ;;
+    native) grid_col_native "$gc_file" "$gc_base" "$gc_got" || return 0 ;;
+    esm) grid_col_esm "$gc_file" "$gc_base" "$gc_got" || return 0 ;;
+    *) echo "FAIL grid target $gc_target: unknown"; fail=$((fail + 1)); return 0 ;;
+  esac
+  paste -d '|' "$tmp/cases.txt" "$tmp/want.txt" "$gc_got" |
+    awk -F '|' '$2 == "trap" || $3 == "trap" || $2 == "throw" || $3 == "throw" || $2 != $3' >"$tmp/bad.txt"
+  gc_bad=$(rg -c '.' "$tmp/bad.txt" || echo 0)
+  mismatches=$((mismatches + gc_bad))
+  [ "$gc_bad" -eq 0 ] || { echo "FAIL differential $gc_target $gc_file: $gc_bad mismatches, first $(head -n 1 "$tmp/bad.txt")"; fail=$((fail + 1)); }
+}
+grid_targets="wasm c99-cc c99-tcc c99-ubsan native esm"
+for f in examples/*.lang test/ir/natops.lang test/ir/block.lang test/ir/proof-trap.lang; do
+  grid_base=$(basename "$f" .lang)
   if ! build/langc $(difkit "$f") ir "$f" >"$tmp/grid.ir" 2>"$tmp/ir.err"; then
     echo "FAIL differential IR $f: $(head -n 1 "$tmp/ir.err")"
     fail=$((fail + 1))
@@ -312,25 +475,108 @@ for f in examples/*.lang test/ir/natops.lang test/ir/block.lang test/ir/proof-tr
     [ "$status" -eq 0 ] || want="eval-exit-$status"
     echo "$want" >>"$tmp/want.txt"
   done <"$tmp/cases.txt"
-  if ! node test/run-wasm.mjs "$w" - <"$tmp/cases.txt" >"$tmp/got.txt" 2>"$tmp/w.err"; then
-    echo "FAIL node $f: $(head -n 1 "$tmp/w.err")"
-    fail=$((fail + 1))
-    continue
-  fi
   cases=$((cases + $(rg -c '.' "$tmp/cases.txt" || echo 0)))
-  paste -d '|' "$tmp/cases.txt" "$tmp/want.txt" "$tmp/got.txt" |
-    awk -F '|' '$2 == "trap" || $3 == "trap" || $2 != $3' >"$tmp/bad.txt"
-  bad=$(rg -c '.' "$tmp/bad.txt" || echo 0)
-  mismatches=$((mismatches + bad))
-  [ "$bad" -eq 0 ] || { echo "FAIL differential $f: $bad mismatches, first $(head -n 1 "$tmp/bad.txt")"; fail=$((fail + 1)); }
+  for grid_t in $grid_targets; do
+    grid_col "$grid_t" "$f" "$grid_base"
+  done
 done
 echo "wasm: $wasms modules valid"
-echo "differential: $cases cases, $mismatches mismatches"
+echo "c99: $c99s modules built"
+echo "ub modules: $ubmods checked"
+echo "ubsan: $ubsanmods modules, $ubsanreports reports"
+echo "native: $natives built"
+echo "esm: $esms modules"
+echo "esm modules: $esmmods checked"
+echo "differential: $cases cases x 4 targets, $mismatches mismatches"
+# The UB scanner bad rows (S5 U3): each line of test/ub/bad/expect.txt is
+# `NAME MESSAGE`. build/ubtool must exit 1 and print
+# `ubtool: test/ub/bad/NAME.c: MESSAGE`.
+ubbad=0
+while read -r name msg; do
+  ubbad=$((ubbad + 1))
+  status=0
+  got=$(build/ubtool "test/ub/bad/$name.c" 2>&1) || status=$?
+  [ "$status" -eq 1 ] && [ "$got" = "ubtool: test/ub/bad/$name.c: $msg" ] ||
+    { echo "FAIL ub bad $name: want exit 1 and $msg, got exit $status: $got"; fail=$((fail + 1)); }
+done <test/ub/bad/expect.txt
+echo "ub bad rows: $ubbad checked"
+# The ES module scanner bad rows (S5 U4): each line of test/esm/bad/expect.txt
+# is `NAME MESSAGE`. build/esmtool must exit 1 and print
+# `esmtool: test/esm/bad/NAME.mjs: MESSAGE`.
+esmbad=0
+while read -r name msg; do
+  esmbad=$((esmbad + 1))
+  status=0
+  got=$(build/esmtool "test/esm/bad/$name.mjs" 2>&1) || status=$?
+  [ "$status" -eq 1 ] && [ "$got" = "esmtool: test/esm/bad/$name.mjs: $msg" ] ||
+    { echo "FAIL esm bad $name: want exit 1 and $msg, got exit $status: $got"; fail=$((fail + 1)); }
+done <test/esm/bad/expect.txt
+echo "esm bad rows: $esmbad checked"
 # T-5 (Q-S2-9 (b), Q-S2-11): a Flag argument of 2 or more is a typed Refused
-# result. The entry returns the status 1 and the value 0, and node prints
+# result. The entry returns the status 1 and the value 0, and each target prints
 # Refused, as `langc eval` does. Kill row of M7 (the status is always 0).
 got=$(node test/run-wasm.mjs "$tmp/entries.wasm" pick 2 4 9 2>&1) || true
 [ "$got" = "Refused" ] || { echo "FAIL wasm pick 2 4 9: want Refused, got $got"; fail=$((fail + 1)); }
+for c99bin in c99-cc c99-tcc c99-ubsan native; do
+  status=0
+  got=$(printf 'pick 2 4 9\n' | "$tmp/entries.$c99bin" 2>&1) || status=$?
+  [ "$status" -eq 0 ] && [ "$got" = "Refused" ] || { echo "FAIL $c99bin pick 2 4 9: want exit 0 and Refused, got exit $status: $got"; fail=$((fail + 1)); }
+done
+status=0
+got=$(node test/run-esm.mjs "$tmp/entries.mjs" pick 2 4 9 2>&1) || status=$?
+[ "$status" -eq 0 ] && [ "$got" = "Refused" ] || { echo "FAIL esm pick 2 4 9: want exit 0 and Refused, got exit $status: $got"; fail=$((fail + 1)); }
+# S5 U5 (ESM nl_word asUintN): a 2^64 word argument wraps modulo 2^64 to 0 on
+# every target (Wasm i64, C99/native uint64_t, ESM nl_word BigInt.asUintN(64)),
+# so addOr 18446744073709551616 1 gives 1 on all targets. Kill row of M5.
+status=0
+got=$(node test/run-wasm.mjs "$tmp/fits.wasm" addOr 18446744073709551616 1 2>&1) || status=$?
+[ "$status" -eq 0 ] && [ "$got" = "1" ] || { echo "FAIL wasm addOr 2^64 1: want exit 0 and 1, got exit $status: $got"; fail=$((fail + 1)); }
+for c99bin in c99-cc c99-tcc c99-ubsan native; do
+  status=0
+  got=$(printf 'addOr 18446744073709551616 1\n' | "$tmp/fits.$c99bin" 2>&1) || status=$?
+  [ "$status" -eq 0 ] && [ "$got" = "1" ] || { echo "FAIL $c99bin addOr 2^64 1: want exit 0 and 1, got exit $status: $got"; fail=$((fail + 1)); }
+done
+status=0
+got=$(node test/run-esm.mjs "$tmp/fits.mjs" addOr 18446744073709551616 1 2>&1) || status=$?
+[ "$status" -eq 0 ] && [ "$got" = "1" ] || { echo "FAIL esm addOr 2^64 1: want exit 0 and 1, got exit $status: $got"; fail=$((fail + 1)); }
+# S4 --c99, --native, --esm refusal rows (Q-S5-2): lowering refuses S4 ops
+# before any writer runs.
+status=0
+rm -f "$tmp/s4-op.c"
+build/langc --kit build test/ir/s4-op.lang --c99 "$tmp/s4-op.c" 2>"$tmp/u.err" || status=$?
+first=$(head -n 1 "$tmp/u.err")
+case "$status:$first" in
+  "1:langc: REFUSE_LOWER: useBool: "*)
+    [ ! -e "$tmp/s4-op.c" ] || { echo "FAIL s4 --c99 refusal: writer created output file"; fail=$((fail + 1)); } ;;
+  *) echo "FAIL s4 --c99 refusal: want exit 1 and REFUSE_LOWER, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+status=0
+rm -f "$tmp/s4-op.native"
+build/langc --kit build test/ir/s4-op.lang --native "$tmp/s4-op.native" 2>"$tmp/u.err" || status=$?
+first=$(head -n 1 "$tmp/u.err")
+case "$status:$first" in
+  "1:langc: REFUSE_LOWER: useBool: "*)
+    [ ! -e "$tmp/s4-op.native" ] || { echo "FAIL s4 --native refusal: writer created output file"; fail=$((fail + 1)); } ;;
+  *) echo "FAIL s4 --native refusal: want exit 1 and REFUSE_LOWER, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+status=0
+rm -f "$tmp/s4-op.mjs"
+build/langc --kit build test/ir/s4-op.lang --esm "$tmp/s4-op.mjs" 2>"$tmp/u.err" || status=$?
+first=$(head -n 1 "$tmp/u.err")
+case "$status:$first" in
+  "1:langc: REFUSE_LOWER: useBool: "*)
+    [ ! -e "$tmp/s4-op.mjs" ] || { echo "FAIL s4 --esm refusal: writer created output file"; fail=$((fail + 1)); } ;;
+  *) echo "FAIL s4 --esm refusal: want exit 1 and REFUSE_LOWER, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+# BUILD_TCC refusal row (S5 U4): --native to a missing directory fails inside
+# libtcc and prints langc: BUILD_TCC:.
+status=0
+build/langc $(kit examples/kit.txt functions.lang) build examples/functions.lang --native "$tmp/no-such-dir/out.native" 2>"$tmp/u.err" || status=$?
+first=$(head -n 1 "$tmp/u.err")
+case "$status:$first" in
+  "1:langc: BUILD_TCC: -: "*) ;;
+  *) echo "FAIL native BUILD_TCC: want exit 1 and BUILD_TCC, got $status: $first"; fail=$((fail + 1)) ;;
+esac
 
 status=0
 build/langc 2>/dev/null || status=$?
@@ -341,6 +587,76 @@ build/langc --kit 2>/dev/null || status=$?
 status=0
 build/langc check "$tmp/missing.lang" 2>/dev/null || status=$?
 [ "$status" -eq 2 ] || { echo "FAIL missing file: want exit 2, got $status"; fail=$((fail + 1)); }
+status=0
+build/langc $(kit examples/kit.txt functions.lang) build examples/functions.lang -o "$tmp/a.wasm" -o "$tmp/b.wasm" 2>"$tmp/u.err" || status=$?
+first=$(head -n 1 "$tmp/u.err")
+case "$status:$first" in
+  "2:langc: USAGE: -: build takes one target"*) ;;
+  *) echo "FAIL usage build two targets: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+status=0
+build/langc $(kit examples/kit.txt functions.lang) build examples/functions.lang --bogus "$tmp/a.wasm" 2>"$tmp/u.err" || status=$?
+first=$(head -n 1 "$tmp/u.err")
+case "$status:$first" in
+  "2:langc: USAGE: -: unknown build argument '--bogus'"*) ;;
+  *) echo "FAIL usage build unknown flag: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+status=0
+build/langc $(kit examples/kit.txt functions.lang) build examples/functions.lang -o "$tmp/a.wasm" --c99 "$tmp/b.c" 2>"$tmp/u.err" || status=$?
+first=$(head -n 1 "$tmp/u.err")
+case "$status:$first" in
+  "2:langc: USAGE: -: build takes one target"*) ;;
+  *) echo "FAIL usage build -o --c99: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+status=0
+build/langc $(kit examples/kit.txt functions.lang) build examples/functions.lang --c99 "$tmp/b.c" --runtime 2>"$tmp/u.err" || status=$?
+first=$(head -n 1 "$tmp/u.err")
+case "$status:$first" in
+  "2:langc: USAGE: -: --runtime is valid only with -o OUT"*) ;;
+  *) echo "FAIL usage build --c99 --runtime: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+status=0
+build/langc $(kit examples/kit.txt functions.lang) build examples/functions.lang --esm "$tmp/b.mjs" --runtime 2>"$tmp/u.err" || status=$?
+first=$(head -n 1 "$tmp/u.err")
+case "$status:$first" in
+  "2:langc: USAGE: -: --runtime is valid only with -o OUT"*) ;;
+  *) echo "FAIL usage build --esm --runtime: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+status=0
+build/langc $(kit examples/kit.txt functions.lang) build examples/functions.lang --native "$tmp/b.native" --runtime 2>"$tmp/u.err" || status=$?
+first=$(head -n 1 "$tmp/u.err")
+case "$status:$first" in
+  "2:langc: USAGE: -: --runtime is valid only with -o OUT"*) ;;
+  *) echo "FAIL usage build --native --runtime: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+status=0
+build/langc $(kit examples/kit.txt functions.lang) build examples/functions.lang --esm "$tmp/a.mjs" --native "$tmp/b.native" 2>"$tmp/u.err" || status=$?
+first=$(head -n 1 "$tmp/u.err")
+case "$status:$first" in
+  "2:langc: USAGE: -: build takes one target"*) ;;
+  *) echo "FAIL usage build --esm --native: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+status=0
+build/langc $(kit examples/kit.txt functions.lang) build examples/functions.lang -o "$tmp/a.wasm" --esm "$tmp/b.mjs" 2>"$tmp/u.err" || status=$?
+first=$(head -n 1 "$tmp/u.err")
+case "$status:$first" in
+  "2:langc: USAGE: -: build takes one target"*) ;;
+  *) echo "FAIL usage build -o --esm: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+status=0
+build/langc $(kit examples/kit.txt functions.lang) build examples/functions.lang --c99 "$tmp/a.c" --native "$tmp/b.native" 2>"$tmp/u.err" || status=$?
+first=$(head -n 1 "$tmp/u.err")
+case "$status:$first" in
+  "2:langc: USAGE: -: build takes one target"*) ;;
+  *) echo "FAIL usage build --c99 --native: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+status=0
+build/langc $(kit examples/kit.txt functions.lang) build examples/functions.lang 2>"$tmp/u.err" || status=$?
+first=$(head -n 1 "$tmp/u.err")
+case "$status:$first" in
+  "2:langc: USAGE: -: build takes one of -o OUT, --c99 OUT, --esm OUT and --native OUT"*) ;;
+  *) echo "FAIL usage build no target: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
+esac
 
 # The SQLite probe: the engine builds with TinyCC, and the schema draft of
 # docs/PLAN.md section 3 keeps one defs row.

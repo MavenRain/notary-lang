@@ -1,23 +1,28 @@
 # Validation
 
-Date: 2026-12-03. Tools (`PIN`): `tcc 0.9.28rc 2026-09-04 mob@0fb54300`
+Date: 2026-12-04. Tools (`PIN`): `tcc 0.9.28rc 2026-09-04 mob@0fb54300`
 (AArch64 Darwin), `node v23.10.0`, `wasm-validate` and `wasm-objdump
 1.0.39`, SQLite `3.54.1`. Host executable: `build/langc` on base commit
-`e852583` (`S3: add the codebase database`, tree `8763e03f917f`) with S4
-staged.
+`68a7ae7` (`S4: add the base signature (words, field, record, ZK)`, tree
+`9ec1ecf5bf34`) with S5 staged.
 
-`make check` (run through `sh notary-lang-work/s4/gate.sh stage`) passes:
-it builds `build/langc`, `build/fronttool`, `build/pathtool`,
-`build/notraptool`, `build/dbtool` and `build/probe/sqlite-probe` with
-TinyCC (`-std=c99 -Wall -Werror`), checks all C sources with `cc -std=c99
--Wall -Wextra -Wswitch-enum -Werror -fsyntax-only`, and runs
-`test/gate.sh`, `test/review.sh`, `build/fronttool` and `build/pathtool`
-with zero failures (`examples: 35`, `parse refusals: 21`, `check
-refusals: 207`, `kit-only refusals: 10`, `time hint: 1`, `evals: 193`,
-`builds: 1`, `ir: 35`, `ir refusals: 6`, `ir lowerings: 2`, `notrap
-modules: 4`, `notrap bad rows: 9`, `spine evals: 10`, `wasm: 38`,
-`differential: 2001 cases, 0 mismatches`, `sqlite: PROBE OK`, `db rows:
-21`, `gate: 0 failures`, plus 27 smoke rows with 0 failures).
+`make check` (run through `sh notary-lang-work/s5/gate.sh stage`) passes:
+it links `build/langc` with `$(CC)`, `build/probe/sqlite3-cc.o` and
+`libtcc.a`, builds `build/fronttool`, `build/pathtool`,
+`build/notraptool`, `build/ubtool`, `build/esmtool`, `build/dbtool` and
+`build/probe/sqlite-probe` with TinyCC (`-std=c99 -Wall -Werror`), checks
+all C sources with `cc -std=c99 -Wall -Wextra -Wswitch-enum -Werror
+-fsyntax-only`, and runs `test/gate.sh`, `test/review.sh`,
+`build/fronttool` and `build/pathtool` with zero failures (`examples:
+35`, `parse refusals: 21`, `check refusals: 207`, `kit-only refusals:
+10`, `time hint: 1`, `evals: 193`, `builds: 1`, `ir: 35`, `ir refusals:
+6`, `ir lowerings: 2`, `notrap modules: 4`, `notrap bad rows: 9`, `spine
+evals: 10`, `wasm: 38`, `c99: 38 modules built`, `ub modules: 38
+checked`, `ubsan: 38 modules, 0 reports`, `native: 38 built`, `esm: 38
+modules`, `esm modules: 38 checked`, `differential: 2001 cases x 4
+targets, 0 mismatches`, `ub bad rows: 21 checked`, `esm bad rows: 13
+checked`, `sqlite: PROBE OK`, `db rows: 21`, `gate: 0 failures`, plus 27
+smoke rows with 0 failures).
 
 The S1 probe adds `probe/sqlite-probe.c` and `probe/CAPABILITY.md`. It
 checks the TinyCC host capabilities and builds the SQLite 3.54.1
@@ -91,3 +96,37 @@ statement binding) and `export.c` `ex_next`. Each mutant compiled with
 `make check-clang` rc 0 and turned at least one gate row red (14 of 14
 killed; initial survivors `m9` and `m11` exposed two guest-test gaps
 closed by `p2Root0`, `p2ShaDiff` and `shaConBadRoot1`).
+
+The S5 targets add `src/c99.c`, `src/native.c`, `src/esm.c`,
+`test/ubtool.c`, `test/esmtool.c` and `test/run-esm.mjs`. They check:
+- C99 (`src/c99.c`): 38 modules build with `cc -std=c99 -Wall -Wextra
+  -Werror` and with `tcc -std=c99 -Wall -Werror`. `build/ubtool` checks
+  the 38 modules and refuses the 21 bad rows of `test/ub/bad/`. One clang
+  UBSan build (`-fsanitize=undefined,integer
+  -fno-sanitize=unsigned-integer-overflow -fno-sanitize-recover=all`) of
+  each of the 38 modules runs the grid with 0 reports.
+- Native (`src/native.c`): 38 executables build through libtcc in
+  process, and a libtcc fault gives the `BUILD_TCC` row.
+- ES module (`src/esm.c`): 38 modules. `build/esmtool` checks the 38
+  modules and refuses the 13 bad rows of `test/esm/bad/`.
+  `test/run-esm.mjs` runs each module on the grid.
+- The 4-way differential grid: `2001 cases x 4 targets, 0 mismatches`
+  over the 6 columns (`wasm`, `c99-cc`, `c99-tcc`, `c99-ubsan`, `native`,
+  `esm`). A trap, a `throw`, a signal or a nonzero exit fails a row.
+- Boundary rows on all 6 columns: `entries` `pick 2 4 9` gives `Refused`
+  (a `Flag` argument of 2), and `fits` `addOr 18446744073709551616 1`
+  gives 1 (an argument of 2^64 wraps to 0).
+- The S4 `REFUSE_LOWER` row for each target (`test/ir/s4-op.lang`): rc 1
+  and no output file. The CLI usage rows refuse two targets in one call
+  and an unknown flag.
+
+U5 mutation testing (`notary-lang-work/s5/u5-mutants.md`) tested 28
+one-site mutants across `src/c99.c`, `src/native.c`, `src/esm.c`,
+`test/ubtool.c` and `test/esmtool.c`. Each mutant compiled with `make
+check-clang` rc 0. 27 mutants turned at least one gate row red (27 of 27
+non-equivalent mutants killed). `M1` (`nl_add` without
+`BigInt.asUintN`) is equivalent on each lowered program: `OP_NAT_ADD`
+requires `AddFits` evidence, and `SPINE_FUEL` and `IR_HEAP_WORDS_MAX`
+bound `chain_push`. `M5` (`nl_word` without `BigInt.asUintN`) first
+exposed the gap of an argument of 2^64. The `addOr
+18446744073709551616 1` row closed it.
