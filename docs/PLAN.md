@@ -303,6 +303,20 @@ the C tools `build/ubtool` and `build/esmtool`, one clang UBSan grid run
 and the 4-way grid. S5 mutants (`notary-lang-work/s5/u5-mutants.md`): 27
 KILLED, 1 EQUIVALENT (`M1`, `nl_add` without `BigInt.asUintN`).
 
+S6 rulings (`notary-lang-work/USER-ASK.md`): Q-S6-0 accepts the S5 pin
+(`d49a6ef`, tree `a832de1f31fd`). Q-S6-1 gives the circuit scope: field
+arithmetic, `fInv` with a `NonZero` inverse hint, `Bool` and the `U32`
+and `U64` ranges by bits; Poseidon2, Merkle and SHA-256 gadgets give
+`CIRCUIT_LOWER`. Q-S6-2 gives the `notary-plonkish` v1 JSON (field
+`bn254-fr`) and the `notary-air` v1 JSON (field `goldilocks`). Q-S6-3
+gives the E-4 obligation: `langc` evaluates each constraint on the built
+witness before it writes (`CIRCUIT_UNSAT`). Q-S6-4 gives
+`langc build PROG {--plonkish|--air} OUT`, BN254 only for `--plonkish`
+and Goldilocks only for `--air` (`CIRCUIT_FIELD`), and the C tool
+`build/sattool`. S6 mutants (`notary-lang-work/s6/u5-mutants.md`): 14
+KILLED, 3 EQUIVALENT (`M07`, `M07b`, `M07c`, redundant
+`CIRCUIT_UNCONSTRAINED` layers).
+
 ## 8. The agent surface
 
 | Item | Place |
@@ -335,7 +349,7 @@ KILLED, 1 EQUIVALENT (`M1`, `nl_add` without `BigInt.asUintN`).
 | S10 | `fmt`, `check --json`, `query`, `mcp`, `SKILL.md`, `AGENTS.md`, the README table, `docs/TOKENS.md` | `fmt` fixed point; MCP calls answer; the token table is reproducible |
 | S11 | Discovery and funding files, the OpenAPI description, the x402 endpoint, the registry entry | the 402 response carries the price; the files validate |
 
-Status 2026-12-04: slices S1 to S5 are complete (`SPEC.md` section 10). S6
+Status 2026-12-05: slices S1 to S6 are complete (`SPEC.md` section 10). S7
 is next.
 
 ## 10. Open questions (later slices)

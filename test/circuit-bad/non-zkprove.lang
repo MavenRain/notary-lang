@@ -1,0 +1,2 @@
+-- S6 U2 refusal: Proof definition that is not zkProve (CIRCUIT_ENTRY).
+def forgedProof : Proof := proofFromBytes (bytesZero 32)

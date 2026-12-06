@@ -1,8 +1,8 @@
 # notary-lang status
 
-The build implements slices S1 to S5 of `docs/PLAN.md` section 9. S5 (the
-C99, native and ES module targets of the current IR) is complete on
-2026-12-04. Slice S6 (the PLONKish and AIR printers) is not started.
+The build implements slices S1 to S6 of `docs/PLAN.md` section 9. S6 (the
+PLONKish and AIR circuit printers and the E-4 check) is complete on
+2026-12-05. Slice S7 (the FHE and MPC groups) is not started.
 
 ## Implemented
 
@@ -29,12 +29,22 @@ C99, native and ES module targets of the current IR) is complete on
 - The scanners `build/ubtool` (C99 text) and `build/esmtool` (ES module
   text), one clang UBSan build of each C99 module and the 4-way
   differential grid (2001 cases x 4 targets, 0 mismatches) (S5).
+- The circuit targets of the ZK group: one constraint IR (`src/cir.h`,
+  `src/front/circuit.c`) with the PLONKish printer (`--plonkish`, BN254,
+  `notary-plonkish` v1 JSON) and the AIR printer (`--air`, Goldilocks,
+  `notary-air` v1 JSON) (S6).
+- The E-4 check: `cir_check` evaluates each constraint on the built
+  witness before `langc` writes (`CIRCUIT_UNSAT`,
+  `CIRCUIT_UNCONSTRAINED`). `build/sattool` checks each printed witness
+  independently, and `build/cirtool` gives 8 negative E-4 rows (S6).
+- The circuit gate rows: 6 PLONKish and 6 AIR circuits, the guest grid
+  of 16 witnesses x 2 printers with 0 failures and 4 pinned hashes of
+  the JSON output bytes (S6).
 
 ## Remaining M0 work
 
-1. S6: the PLONKish and AIR printers for the ZK group. It needs the S6 survey and rulings.
-2. S7: the FHE and MPC groups (O17, O18 open).
-3. S8 to S11: the zkVM ELF, governance (O19 open) and the funding files.
+1. S7: the FHE and MPC groups (O17, O18 open). It needs the S7 survey and rulings.
+2. S8 to S11: the zkVM ELF, governance (O19 open) and the funding files.
 
 ## Known limits
 
@@ -52,6 +62,11 @@ C99, native and ES module targets of the current IR) is complete on
   a libtcc fault gives one `BUILD_TCC` line.
 - `Log` holds at most 64 peak digests, so it holds at most 2^64 - 1
   leaves. `BYTES_MAX` bounds the index of `Bytes n`.
+- The circuit targets accept the Q-S6-1 scope only. A Poseidon2,
+  Merkle, SHA-256 or `Bytes` operation in a `zkProve` relation gives
+  `CIRCUIT_LOWER` (a later slice). `--plonkish` accepts BN254 only and
+  `--air` accepts Goldilocks only (`CIRCUIT_FIELD`). The CIR limits are
+  `k <= 16`, 64 columns and an expression depth of 200.
 
 ## Internal boundaries
 
@@ -64,6 +79,15 @@ the database verbs (`db.c`, `store.c`, `export.c`, `query.c`).
 `src/c99.c`, `src/native.c` and `src/esm.c` write the C99, native and ES
 module targets from the IR. `test/ubtool.c` and `test/esmtool.c` are the
 scanners, and `test/run-esm.mjs` runs an ES module on the grid.
+`src/cir.h` is the constraint IR, `src/front/circuit.c` lowers each
+`zkProve` relation to it and holds `cir_check`, and `src/plonkish.c` and
+`src/air.c` print it. `test/sattool.c` checks the printed JSON
+(`test/satcheck/`, `test/aircheck/`), and `test/cirtool.c` gives the
+negative E-4 rows. `test/circuit-bad/` holds the circuit refusals and
+`test/circuit-grid/` holds the guest grids. `test/circuit-pub/` holds
+the circuits with more public scalars than base AIR rows. `test/gate.sh` also checks
+the circuit, plonkish, sat, air, circuit grid, circuit pub, circuit bytes and cir
+unsat tables.
 `test/gate.sh` checks the example, parse, check, eval, ir, wasm, c99, ub,
 ubsan, native, esm, differential and db tables, and the S4 refusal on
 each target (`test/ir/s4-op.lang`). A program cannot use `Nat` arithmetic in guest

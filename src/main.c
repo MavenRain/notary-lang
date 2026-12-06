@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "c99.h"
+#include "cir.h"
 #include "db/store.h"
 #include "db/export.h"
 #include "db/query.h"
@@ -14,6 +15,8 @@
 #include "front/front.h"
 #include "front/lower.h"
 #include "native.h"
+#include "plonkish.h"
+#include "air.h"
 #include "target.h"
 
 #define ARENA_LIMIT_BYTES ((size_t)1 << 30)
@@ -36,6 +39,8 @@ typedef enum {
   BUILD_C99,
   BUILD_ESM,
   BUILD_NATIVE,
+  BUILD_PLONKISH,
+  BUILD_AIR,
 } BuildTarget;
 
 typedef struct {
@@ -74,6 +79,8 @@ static const struct {
   {"--c99", BUILD_C99},
   {"--esm", BUILD_ESM},
   {"--native", BUILD_NATIVE},
+  {"--plonkish", BUILD_PLONKISH},
+  {"--air", BUILD_AIR},
 };
 
 static int usage(FILE *err) {
@@ -81,7 +88,7 @@ static int usage(FILE *err) {
         "       langc [--kit] eval PROG NAME [ARGS...]\n"
         "       langc [--kit] ir PROG\n"
         "       langc [--kit] abi PROG\n"
-        "       langc [--kit] build PROG {-o OUT [--runtime] | --c99 OUT | --esm OUT | --native OUT}\n"
+        "       langc [--kit] build PROG {-o OUT [--runtime] | --c99 OUT | --esm OUT | --native OUT | --plonkish OUT | --air OUT}\n"
         "       langc [--kit] [--db PATH] add PROG\n"
         "       langc [--db PATH] export DIR\n"
         "       langc [--db PATH] rename OLD NEW\n"
@@ -133,7 +140,7 @@ static int parse_build_options(int argc, char **argv, Options *opt, Diag *diag) 
     return diag_fail(diag, "USAGE", NULL, "unknown build argument '%s'", argv[i]);
   }
   if (opt->target == BUILD_NONE) {
-    return diag_fail(diag, "USAGE", NULL, "build takes one of -o OUT, --c99 OUT, --esm OUT and --native OUT");
+    return diag_fail(diag, "USAGE", NULL, "build takes one of -o OUT, --c99 OUT, --esm OUT, --native OUT, --plonkish OUT and --air OUT");
   }
   if (opt->runtime && opt->target != BUILD_WASM) {
     return diag_fail(diag, "USAGE", NULL, "--runtime is valid only with -o OUT");
@@ -195,6 +202,18 @@ static int run_target(const Options *opt, Machine *machine, Diag *diag) {
   FILE *out;
   size_t i;
   int ok = 1;
+  if (opt->command == CMD_BUILD && (opt->target == BUILD_PLONKISH || opt->target == BUILD_AIR)) {
+    CirProgram cprog;
+    CirMode mode = opt->target == BUILD_PLONKISH ? CIR_MODE_PLONKISH : CIR_MODE_AIR;
+    if (!circuit_lower_program(machine, mode, &cprog)) return 1;
+    out = fopen(opt->out_path, "wb");
+    if (out == NULL) return diag_fail(diag, "IO", NULL, "cannot write '%s'", opt->out_path) + 1;
+    ok = opt->target == BUILD_PLONKISH ? plonkish_write(&cprog, out, diag) : air_write(&cprog, out, diag);
+    ok = fclose(out) == 0 && ok;
+    /* A writer or close failure leaves a partial document. Do not keep it. */
+    if (!ok) remove(opt->out_path);
+    return ok ? 0 : 1;
+  }
   if (!lower_program(machine, &prog)) return 1;
   switch (opt->command) {
     case CMD_IR:
@@ -230,6 +249,8 @@ static int run_target(const Options *opt, Machine *machine, Diag *diag) {
       return fclose(out) == 0 && ok ? 0 : 1;
     case BUILD_NATIVE:
       return native_write(&prog, opt->out_path, stderr) ? 0 : 1;
+    case BUILD_PLONKISH:
+    case BUILD_AIR:
     case BUILD_NONE:
       return 1;
   }

@@ -654,7 +654,7 @@ status=0
 build/langc $(kit examples/kit.txt functions.lang) build examples/functions.lang 2>"$tmp/u.err" || status=$?
 first=$(head -n 1 "$tmp/u.err")
 case "$status:$first" in
-  "2:langc: USAGE: -: build takes one of -o OUT, --c99 OUT, --esm OUT and --native OUT"*) ;;
+  "2:langc: USAGE: -: build takes one of -o OUT, --c99 OUT, --esm OUT, --native OUT, --plonkish OUT and --air OUT"*) ;;
   *) echo "FAIL usage build no target: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
 esac
 
@@ -1027,6 +1027,228 @@ mkdir -p "$tmp/z19dir"
   [ "$z19a" = "$z19b" ]; } ||
   { echo "FAIL langc export s4 full roundtrip: $(head -4 "$tmp/z19.out" | tr '\n' ' ')"; fail=$((fail + 1)); }
 echo "db rows: $dbrows checked"
+
+# S6 U2/U3/U4: shared CIR lowering, gadget witness, E-4 check, PLONKish and AIR JSON (--plonkish / --air).
+cirlow=0
+pkok=0
+airok=0
+status=0
+rm -f "$tmp/bn254.json"
+build/langc build examples/circuit-bn254.lang --plonkish "$tmp/bn254.json" 2>"$tmp/cir.err" || status=$?
+satst=0
+satgot=""
+if [ "$status" -eq 0 ]; then
+  satgot=$(build/sattool "$tmp/bn254.json" 2>&1) || satst=$?
+fi
+if [ "$status" -eq 0 ] && [ "$satst" -eq 0 ] && [ "$satgot" = "ok: 6 circuits, 6 witnesses" ]; then
+  cirlow=$((cirlow + 1))
+  pkok=6
+else
+  echo "FAIL circuit bn254: build=$status ($(head -n 1 "$tmp/cir.err")) sat=$satst ($satgot)"
+  fail=$((fail + 1))
+fi
+status=0
+rm -f "$tmp/goldilocks.json"
+build/langc build examples/circuit-goldilocks.lang --air "$tmp/goldilocks.json" 2>"$tmp/cir.err" || status=$?
+satst=0
+satgot=""
+if [ "$status" -eq 0 ]; then
+  satgot=$(build/sattool "$tmp/goldilocks.json" 2>&1) || satst=$?
+fi
+if [ "$status" -eq 0 ] && [ "$satst" -eq 0 ] && [ "$satgot" = "ok: 6 circuits, 6 witnesses" ]; then
+  cirlow=$((cirlow + 1))
+  airok=6
+else
+  echo "FAIL circuit goldilocks: build=$status ($(head -n 1 "$tmp/cir.err")) sat=$satst ($satgot)"
+  fail=$((fail + 1))
+fi
+echo "circuit lowerings: $cirlow lowered"
+
+cirref=0
+while read -r cfile cflag ccode; do
+  status=0
+  build/langc check "test/circuit-bad/$cfile" >/dev/null 2>&1 || status=$?
+  [ "$status" -eq 0 ] || { echo "FAIL circuit-bad check $cfile: exit $status"; fail=$((fail + 1)); }
+  status=0
+  rm -f "$tmp/cir-bad.out"
+  build/langc build "test/circuit-bad/$cfile" "$cflag" "$tmp/cir-bad.out" 2>"$tmp/cir.err" || status=$?
+  first=$(head -n 1 "$tmp/cir.err")
+  cirref=$((cirref + 1))
+  case "$status:$first" in
+    "1:langc: $ccode: "*)
+      [ ! -e "$tmp/cir-bad.out" ] || { echo "FAIL circuit-bad $cfile $cflag: wrote output on refusal"; fail=$((fail + 1)); } ;;
+    *) echo "FAIL circuit-bad $cfile $cflag: want exit 1 and $ccode, got $status: $first"; fail=$((fail + 1)) ;;
+  esac
+done <test/circuit-bad/expect.txt
+cir_usage() {
+  cu_want="$1"
+  shift
+  status=0
+  build/langc "$@" 2>"$tmp/cir.err" >/dev/null || status=$?
+  first=$(head -n 1 "$tmp/cir.err")
+  cirref=$((cirref + 1))
+  case "$status:$first" in
+    "2:langc: USAGE: -: $cu_want"*) ;;
+    *) echo "FAIL circuit usage $*: want exit 2 and $cu_want, got $status: $first"; fail=$((fail + 1)) ;;
+  esac
+}
+cir_usage "build flag '--plonkish' needs an output path" build examples/circuit-bn254.lang --plonkish
+cir_usage "build flag '--air' needs an output path" build examples/circuit-goldilocks.lang --air
+cir_usage "build flag '--plonkish' needs an output path" build examples/circuit-bn254.lang --plonkish --air "$tmp/cu.out"
+cir_usage "--runtime is valid only with -o OUT" build examples/circuit-bn254.lang --plonkish "$tmp/cu.out" --runtime
+cir_usage "build takes one target" build examples/circuit-bn254.lang --plonkish "$tmp/cu1.out" --air "$tmp/cu2.out"
+echo "circuit refusals: $cirref checked"
+
+# S6 U3: PLONKish JSON printer + build/sattool (BN254) + bad fixtures.
+echo "plonkish: $pkok circuits, $pkok witnesses ok"
+satbad=0
+while read -r sfile scode; do
+  satbad=$((satbad + 1))
+  status=0
+  got=$(build/sattool "test/satcheck/$sfile" 2>&1) || status=$?
+  first=$(printf '%s\n' "$got" | head -n 1)
+  if [ "$scode" = ok ]; then
+    case "$status:$first" in
+      "0:ok: "*) ;;
+      *) echo "FAIL satcheck $sfile: want exit 0 and ok, got $status: $first"; fail=$((fail + 1)) ;;
+    esac
+  else
+    case "$status:$first" in
+      "1:sattool: $scode: "*) ;;
+      *) echo "FAIL satcheck $sfile: want exit 1 and $scode, got $status: $first"; fail=$((fail + 1)) ;;
+    esac
+  fi
+done <test/satcheck/expect.txt
+status=0
+got=$(build/sattool 2>&1) || status=$?
+first=$(printf '%s\n' "$got" | head -n 1)
+satbad=$((satbad + 1))
+case "$status:$first" in
+  "2:sattool: USAGE: "*) ;;
+  *) echo "FAIL sattool usage: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+echo "sat bad rows: $satbad checked"
+
+# S6 U4: Goldilocks AIR JSON printer + sattool AIR mode + bad fixtures + 16x2 guest circuit grid.
+echo "air: $airok circuits, $airok witnesses ok"
+airbad=0
+while read -r afile acode; do
+  airbad=$((airbad + 1))
+  status=0
+  got=$(build/sattool "test/aircheck/$afile" 2>&1) || status=$?
+  first=$(printf '%s\n' "$got" | head -n 1)
+  if [ "$acode" = ok ]; then
+    case "$status:$first" in
+      "0:ok: "*) ;;
+      *) echo "FAIL aircheck $afile: want exit 0 and ok, got $status: $first"; fail=$((fail + 1)) ;;
+    esac
+  else
+    case "$status:$first" in
+      "1:sattool: $acode: "*) ;;
+      *) echo "FAIL aircheck $afile: want exit 1 and $acode, got $status: $first"; fail=$((fail + 1)) ;;
+    esac
+  fi
+done <test/aircheck/expect.txt
+echo "air bad rows: $airbad checked"
+
+gridfail=0
+for gspec in "bn254:--plonkish" "goldilocks:--air"; do
+  gfield=${gspec%%:*}
+  gflag=${gspec#*:}
+  gsrc="test/circuit-grid/grid-$gfield.lang"
+  gout="$tmp/grid-$gfield.json"
+  rm -f "$gout"
+  status=0
+  build/langc check "$gsrc" >/dev/null 2>"$tmp/cir.err" || status=$?
+  if [ "$status" -ne 0 ]; then
+    echo "FAIL circuit grid check $gsrc: exit $status ($(head -n 1 "$tmp/cir.err"))"
+    fail=$((fail + 1))
+    gridfail=$((gridfail + 1))
+    continue
+  fi
+  status=0
+  build/langc build "$gsrc" "$gflag" "$gout" 2>"$tmp/cir.err" || status=$?
+  satst=0
+  satgot=""
+  if [ "$status" -eq 0 ]; then
+    satgot=$(build/sattool "$gout" 2>&1) || satst=$?
+  fi
+  if [ "$status" -ne 0 ] || [ "$satst" -ne 0 ] || [ "$satgot" != "ok: 16 circuits, 16 witnesses" ]; then
+    echo "FAIL circuit grid $gfield: build=$status ($(head -n 1 "$tmp/cir.err")) sat=$satst ($satgot)"
+    fail=$((fail + 1))
+    gridfail=$((gridfail + 1))
+  fi
+done
+echo "circuit grid: 16 witnesses x 2 printers, $gridfail failures"
+
+# S6 review fix: more public scalars than the base AIR trace has rows (4, or 32 with a ranged
+# wire). The AIR trace grows to the next power of two that holds them. The shape pin proves it.
+pubfail=0
+for pspec in "bn254:--plonkish" "goldilocks:--air"; do
+  pfield=${pspec%%:*}
+  pflag=${pspec#*:}
+  psrc="test/circuit-pub/pub-$pfield.lang"
+  pout="$tmp/pub-$pfield.json"
+  rm -f "$pout"
+  status=0
+  build/langc check "$psrc" >/dev/null 2>"$tmp/cir.err" || status=$?
+  if [ "$status" -eq 0 ]; then
+    build/langc build "$psrc" "$pflag" "$pout" 2>"$tmp/cir.err" || status=$?
+  fi
+  satst=0
+  satgot=""
+  if [ "$status" -eq 0 ]; then
+    satgot=$(build/sattool "$pout" 2>&1) || satst=$?
+  fi
+  if [ "$status" -ne 0 ] || [ "$satst" -ne 0 ] || [ "$satgot" != "ok: 2 circuits, 2 witnesses" ]; then
+    echo "FAIL circuit pub $pfield: build=$status ($(head -n 1 "$tmp/cir.err")) sat=$satst ($satgot)"
+    fail=$((fail + 1))
+    pubfail=$((pubfail + 1))
+  fi
+done
+pubshape=""
+if [ -f "$tmp/pub-goldilocks.json" ]; then
+  pubshape=$(rg -o '"k":[0-9]+,"rows":[0-9]+|"public":[0-9]+' "$tmp/pub-goldilocks.json" | tr '\n' ' ')
+fi
+if [ "$pubshape" != '"k":3,"rows":8 "public":5 "k":6,"rows":64 "public":33 ' ]; then
+  echo "FAIL circuit pub AIR shape: got ${pubshape:-missing}"
+  fail=$((fail + 1))
+  pubfail=$((pubfail + 1))
+fi
+echo "circuit pub: 2 witnesses x 2 printers, $pubfail failures"
+
+# S6 U5: deterministic JSON output pins (bn254, goldilocks, grid-bn254, grid-goldilocks).
+cbmis=0
+for cbspec in \
+  "bn254.json:fce6d90b6d1bb0043b019be4abbe23fb96a501de8bdcb3cc2c7fe5f694c280df" \
+  "goldilocks.json:368d74ce82b34a635eb94a5c24ce40da9cfe6fc6b0a209aa81fdd4251c56cf69" \
+  "grid-bn254.json:f115512a4599ed47b344ef4bf717620fd3b3543f6154f55326fc1a86eab94a72" \
+  "grid-goldilocks.json:f027baee61c78a98b38ae3af782cab0d38b098d3834c6b20aeff4d5421aa8c46"
+do
+  cbfile=${cbspec%%:*}
+  cbwant=${cbspec#*:}
+  cbgot=""
+  if [ -f "$tmp/$cbfile" ]; then
+    cbgot=$(shasum -a 256 "$tmp/$cbfile" | cut -c1-64)
+  fi
+  if [ "$cbgot" != "$cbwant" ]; then
+    echo "FAIL circuit bytes $cbfile: want $cbwant, got ${cbgot:-missing}"
+    fail=$((fail + 1))
+    cbmis=$((cbmis + 1))
+  fi
+done
+echo "circuit bytes: 4 outputs pinned, $cbmis mismatches"
+
+# S6 U5: in-process E-4 negative witness rows (cir_check must refuse with CIRCUIT_UNSAT).
+status=0
+got=$(build/cirtool 2>&1) || status=$?
+okrows=$(printf '%s\n' "$got" | rg -c '^ok ' || echo 0)
+last=$(printf '%s\n' "$got" | tail -n 1)
+if [ "$status" -ne 0 ] || [ "$okrows" -ne 8 ] || [ "$last" != "cir unsat rows: 8 checked" ]; then
+  echo "FAIL cirtool: exit $status, ok=$okrows ($last)"
+  fail=$((fail + 1))
+fi
+echo "cir unsat rows: $okrows checked"
 
 # design/DESIGN.md keeps the USER request byte-exact, so the scan skips it.
 if rg -n -g '!design/DESIGN.md' '\x{2013}|\x{2014}' . >/dev/null; then

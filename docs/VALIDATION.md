@@ -1,28 +1,34 @@
 # Validation
 
-Date: 2026-12-04. Tools (`PIN`): `tcc 0.9.28rc 2026-09-04 mob@0fb54300`
+Date: 2026-12-05. Tools (`PIN`): `tcc 0.9.28rc 2026-09-04 mob@0fb54300`
 (AArch64 Darwin), `node v23.10.0`, `wasm-validate` and `wasm-objdump
 1.0.39`, SQLite `3.54.1`. Host executable: `build/langc` on base commit
-`68a7ae7` (`S4: add the base signature (words, field, record, ZK)`, tree
-`9ec1ecf5bf34`) with S5 staged.
+`d49a6ef` (`S5: add C99, native and ES module targets`, tree
+`a832de1f31fd`) with S6 staged.
 
-`make check` (run through `sh notary-lang-work/s5/gate.sh stage`) passes:
+`make check` (run through `sh notary-lang-work/s6/gate.sh stage`) passes:
 it links `build/langc` with `$(CC)`, `build/probe/sqlite3-cc.o` and
 `libtcc.a`, builds `build/fronttool`, `build/pathtool`,
-`build/notraptool`, `build/ubtool`, `build/esmtool`, `build/dbtool` and
-`build/probe/sqlite-probe` with TinyCC (`-std=c99 -Wall -Werror`), checks
-all C sources with `cc -std=c99 -Wall -Wextra -Wswitch-enum -Werror
--fsyntax-only`, and runs `test/gate.sh`, `test/review.sh`,
+`build/notraptool`, `build/ubtool`, `build/esmtool`, `build/dbtool`,
+`build/sattool`, `build/cirtool` and `build/probe/sqlite-probe` with
+TinyCC (`-std=c99 -Wall -Werror`), checks all C sources in 10 groups
+with `cc -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only`,
+and runs `test/gate.sh`, `test/review.sh`,
 `build/fronttool` and `build/pathtool` with zero failures (`examples:
-35`, `parse refusals: 21`, `check refusals: 207`, `kit-only refusals:
-10`, `time hint: 1`, `evals: 193`, `builds: 1`, `ir: 35`, `ir refusals:
+37`, `parse refusals: 21`, `check refusals: 207`, `kit-only refusals:
+10`, `time hint: 1`, `evals: 193`, `builds: 1`, `ir: 37`, `ir refusals:
 6`, `ir lowerings: 2`, `notrap modules: 4`, `notrap bad rows: 9`, `spine
-evals: 10`, `wasm: 38`, `c99: 38 modules built`, `ub modules: 38
-checked`, `ubsan: 38 modules, 0 reports`, `native: 38 built`, `esm: 38
-modules`, `esm modules: 38 checked`, `differential: 2001 cases x 4
+evals: 10`, `wasm: 40`, `c99: 40 modules built`, `ub modules: 40
+checked`, `ubsan: 40 modules, 0 reports`, `native: 40 built`, `esm: 40
+modules`, `esm modules: 40 checked`, `differential: 2001 cases x 4
 targets, 0 mismatches`, `ub bad rows: 21 checked`, `esm bad rows: 13
-checked`, `sqlite: PROBE OK`, `db rows: 21`, `gate: 0 failures`, plus 27
-smoke rows with 0 failures).
+checked`, `sqlite: PROBE OK`, `db rows: 21`, `circuit lowerings: 2`,
+`circuit refusals: 16`, `plonkish: 6 circuits, 6 witnesses ok`, `sat bad
+rows: 14`, `air: 6 circuits, 6 witnesses ok`, `air bad rows: 15`,
+`circuit grid: 16 witnesses x 2 printers, 0 failures`,
+`circuit pub: 2 witnesses x 2 printers, 0 failures`, `circuit bytes: 4
+outputs pinned, 0 mismatches`, `cir unsat rows: 8`, `gate: 0 failures`,
+plus 27 smoke rows with 0 failures).
 
 The S1 probe adds `probe/sqlite-probe.c` and `probe/CAPABILITY.md`. It
 checks the TinyCC host capabilities and builds the SQLite 3.54.1
@@ -32,7 +38,7 @@ sqlite 3.54.1 tables 5 defs 1 foreign_keys 0`.
 
 The S2 kernel port and R1 checker add the Cubical TT kernel (`Path`,
 `PathP`, `I`, `transp`, `hcomp`, `Glue`), overflow and divisor evidence,
-and `test/notraptool.c`. They check 4 no-trap Wasm modules, 38 valid Wasm
+and `test/notraptool.c`. They check 4 no-trap Wasm modules, 40 valid Wasm
 modules total, 2001 differential Wasm vs `langc eval` cases with 0
 mismatches (where any `trap` fails), and the `test/review.sh`,
 `build/fronttool` and `build/pathtool` regressions. Refusals cover 9 bad
@@ -99,15 +105,15 @@ closed by `p2Root0`, `p2ShaDiff` and `shaConBadRoot1`).
 
 The S5 targets add `src/c99.c`, `src/native.c`, `src/esm.c`,
 `test/ubtool.c`, `test/esmtool.c` and `test/run-esm.mjs`. They check:
-- C99 (`src/c99.c`): 38 modules build with `cc -std=c99 -Wall -Wextra
+- C99 (`src/c99.c`): 40 modules build with `cc -std=c99 -Wall -Wextra
   -Werror` and with `tcc -std=c99 -Wall -Werror`. `build/ubtool` checks
-  the 38 modules and refuses the 21 bad rows of `test/ub/bad/`. One clang
+  the 40 modules and refuses the 21 bad rows of `test/ub/bad/`. One clang
   UBSan build (`-fsanitize=undefined,integer
   -fno-sanitize=unsigned-integer-overflow -fno-sanitize-recover=all`) of
-  each of the 38 modules runs the grid with 0 reports.
-- Native (`src/native.c`): 38 executables build through libtcc in
+  each of the 40 modules runs the grid with 0 reports.
+- Native (`src/native.c`): 40 executables build through libtcc in
   process, and a libtcc fault gives the `BUILD_TCC` row.
-- ES module (`src/esm.c`): 38 modules. `build/esmtool` checks the 38
+- ES module (`src/esm.c`): 40 modules. `build/esmtool` checks the 40
   modules and refuses the 13 bad rows of `test/esm/bad/`.
   `test/run-esm.mjs` runs each module on the grid.
 - The 4-way differential grid: `2001 cases x 4 targets, 0 mismatches`
@@ -130,3 +136,32 @@ requires `AddFits` evidence, and `SPINE_FUEL` and `IR_HEAP_WORDS_MAX`
 bound `chain_push`. `M5` (`nl_word` without `BigInt.asUintN`) first
 exposed the gap of an argument of 2^64. The `addOr
 18446744073709551616 1` row closed it.
+
+The S6 circuit targets add `src/cir.h`, `src/front/circuit.c`,
+`src/plonkish.c`, `src/air.c`, `test/sattool.c` and `test/cirtool.c`.
+They check:
+- PLONKish (`examples/circuit-bn254.lang`, 6 circuits): `langc build
+  --plonkish` writes the `notary-plonkish` v1 JSON, and `build/sattool`
+  prints `ok` for each of the 6 witnesses. `build/sattool` refuses each
+  bad row of `test/satcheck/` with its code (`sat bad rows: 14 checked`:
+  13 fixtures and 1 `USAGE` row).
+- AIR (`examples/circuit-goldilocks.lang`, 6 circuits): `langc build
+  --air` writes the `notary-air` v1 JSON, and `build/sattool` prints
+  `ok` for each of the 6 witnesses. `build/sattool` refuses each of the
+  15 fixtures of `test/aircheck/` with its code.
+- The guest grid (`test/circuit-grid/grid-bn254.lang` and
+  `test/circuit-grid/grid-goldilocks.lang`): 16 witnesses x 2 printers
+  with 0 failures.
+- Deterministic output: `circuit bytes: 4 outputs pinned, 0 mismatches`
+  (the SHA-256 hash of each of 4 JSON outputs).
+- The E-4 check: `build/cirtool` gives 8 negative witness rows to
+  `cir_check`, which refuses each (`cir unsat rows: 8 checked`).
+  `test/circuit-bad/` gives 16 refusals (11 refusal rows and 5 CLI
+  `USAGE` rows).
+
+U5 mutation testing (`notary-lang-work/s6/u5-mutants.md`) tested 17
+one-site mutants. 14 mutants turned at least one gate row red (14 of 14
+non-equivalent mutants killed, 0 survived). `M07`, `M07b` and `M07c` are
+equivalent: each removes one of the redundant `CIRCUIT_UNCONSTRAINED`
+refusal layers, and the two-site mutants `M07+M07b` and `M07+M07c` each
+turn a row red.

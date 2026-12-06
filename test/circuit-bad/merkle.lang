@@ -1,0 +1,15 @@
+-- S6 U2 refusal: Merkle inclusion gadget deferred beyond S6 (CIRCUIT_LOWER).
+def recLeaf5 : Bytes 4 := 0x40414243
+def recRoot8 : Root Sha256 := 0x5dc9da79a70659a9ad559cb701ded9a2ab9d823aad2f4960cfe370eff4604328
+def recPath5_8 : FreeMon (Digest Sha256) :=
+  fmCons (Digest Sha256) 0xbc1a0643b12e4d2d7c77918f44e0f4f79a838b6cf9ec5b5c283e1f4d88599e6b
+    (fmCons (Digest Sha256) 0xca854ea128ed050b41b35ffc1b87b8eb2bde461e9e3b5596ece6b9d5975a0ae0
+      (fmEta (Digest Sha256) 0xd37ee418976dd95753c1c73862b9398fa2a2cf9b4ff0fdfe8b30cd95209614b7))
+def recIncRel : Root Sha256 -> Inclusion Sha256 -> Type 0 :=
+  fun (r : Root Sha256) => fun (w : Inclusion Sha256) =>
+    Path Bool (verifyInclusion Sha256 r w 4 recLeaf5) true
+def recProof : Proof :=
+  zkProve (Root Sha256) (Inclusion Sha256) recIncRel
+    (mkStmt (Root Sha256) recRoot8)
+    (mkWitness (Inclusion Sha256) (mkInclusion Sha256 5 8 recPath5_8))
+    refl

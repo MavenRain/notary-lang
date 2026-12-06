@@ -8,8 +8,12 @@ error. A codebase is one SQLite database of typed, checked definitions.
 Each definition has the hash of its syntax tree as its key. Text files are
 an input format and an export view.
 
-It comes from lang-template with the tcc-wasm host (TinyCC). Status: S0
-seed. `docs/PLAN.md` holds the rulings, the slices and the open questions.
+It comes from lang-template with the tcc-wasm host (TinyCC). Status:
+slices S1 to S6 of `docs/PLAN.md` section 9 are complete
+(`docs/STATUS.md`). `langc build` writes Wasm, C99, a native executable,
+an ES module, a PLONKish circuit (`--plonkish`, BN254) or an AIR
+(`--air`, Goldilocks). `docs/PLAN.md` holds the rulings, the slices and
+the open questions.
 
 ## When to use notary-lang (draft)
 

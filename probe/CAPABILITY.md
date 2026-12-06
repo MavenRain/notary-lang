@@ -173,6 +173,13 @@ x 4 targets, 0 mismatches). `build/langc` links with `$(CC)` against
 27 of 27 non-equivalent S5 mutants are killed (1 equivalent, `M1`). The
 S1 probe baseline stays as recorded below.
 
+Status 2026-12-05 (S6): Q-S6-0 to Q-S6-4 are ruled. S6 adds the PLONKish
+(`--plonkish`, BN254) and AIR (`--air`, Goldilocks) circuit printers of
+one constraint IR, the in-process E-4 check and the tools
+`build/sattool` and `build/cirtool`; the 9 tools stay on `$(TCC)`. 14 of
+14 non-equivalent S6 mutants are killed (3 equivalent, `M07`, `M07b`,
+`M07c`). The S1 probe baseline stays as recorded below.
+
 1. A program is one file, and the driver takes one path (section 2). From
    S3 the unit is the codebase database (`docs/PLAN.md` section 3); `langc
    add FILE` keeps the one-file input form.

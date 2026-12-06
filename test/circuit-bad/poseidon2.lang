@@ -1,0 +1,6 @@
+-- S6 U2 refusal: Poseidon2 gadget deferred beyond S6 (CIRCUIT_LOWER).
+def p2Rel : F BN254 -> F BN254 -> Type 0 :=
+  fun (p : F BN254) => fun (w : F BN254) =>
+    Path Bool (digestEq Poseidon2 (hashLeaf Poseidon2 32 (fToBytes BN254 w)) (hashLeaf Poseidon2 32 (fToBytes BN254 p))) true
+def p2Proof : Proof :=
+  zkProve (F BN254) (F BN254) p2Rel (mkStmt (F BN254) 7) (mkWitness (F BN254) 7) refl

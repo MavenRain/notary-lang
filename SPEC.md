@@ -189,6 +189,48 @@ lowering (`REFUSE_LOWER`) refuses them before a writer runs, and
 `test/gate.sh` has one refusal row for each target. Their target
 encodings go to slices S6, S7 and S9.
 
+S6 adds two circuit targets for the ZK group (Q-S6-1 to Q-S6-4):
+`--plonkish OUT` and `--air OUT`. These targets do not use the run IR.
+`src/front/circuit.c` lowers each top-level
+`zkProve (F p) (F p) Rel s w r` definition with closed canonical
+arguments to one constraint IR (CIR, `src/cir.h`). The field is a
+parameter of the CIR. The CIR holds instance, advice and fixed columns,
+polynomial gates, copy constraints, lookups and the witness. Its limits
+are `k <= 16`, 64 columns and an expression depth of 200. The statement
+`s` gives the instance values and the witness `w` gives the advice
+values. Each operation of the relation body is one gadget. OUT is one
+JSON file with the circuit and the witness of each such definition. A
+program with no such definition gives `CIRCUIT_ENTRY`.
+
+- PLONKish (`src/plonkish.c`): `--plonkish OUT` accepts BN254 only. It
+  writes the `notary-plonkish` v1 JSON (field `bn254-fr`): columns,
+  gates, lookups, copies, fixed values and public values. Each field
+  element is canonical lowercase hex with the prefix `0x`.
+- AIR (`src/air.c`): `--air OUT` accepts Goldilocks only. It writes the
+  `notary-air` v1 JSON (field `goldilocks`): a trace of 2^k rows,
+  boundary constraints and transition constraints over rotations 0 and
+  1. A range is a set of bit columns. The AIR has no lookups.
+
+A field that the flag does not accept gives `CIRCUIT_FIELD`. The
+operation scope (Q-S6-1) is `fAdd`, `fSub`, `fMul`, `fNeg`, `fZero`,
+`fOne`, canonical hex literals, `fFromU64`, `fInv` with a `NonZero`
+inverse hint, `Bool` with `boolIf`, `fEq`, `u32Eq`, `u64Eq`, `U32` (32
+range bits), `U64` (64 range bits on BN254, 2 limbs of 32 bits on
+Goldilocks), `u32ToU64`, `u32Add`, `u32Mul`, `u64Add` and `Prod`. A
+Poseidon2, Merkle, SHA-256 or `Bytes` operation gives `CIRCUIT_LOWER`.
+
+The constraint obligation (E-4, Q-S6-3): the witness function of each
+gadget is the operation itself, and the proof `r` of the relation gives
+the end equality. Before `langc` opens OUT, the in-process check
+`cir_check` evaluates each constraint on the built witness. A constraint
+that does not hold gives `CIRCUIT_UNSAT`, and `langc` writes no output.
+An advice cell, an AIR trace column or a witness binder that no
+constraint uses gives `CIRCUIT_UNCONSTRAINED`. `build/sattool`
+(`test/sattool.c`) is an independent checker of the printed JSON. It
+evaluates each witness against each printed constraint and prints `ok`
+or one code: `SAT_JSON`, `SAT_IR`, `SAT_GATE`, `SAT_LOOKUP`, `SAT_COPY`,
+`SAT_BOUNDARY` or `SAT_TRANSITION`.
+
 The targets of `docs/PLAN.md` section 7, with the slice of each:
 
 | Target | Form | Slice |
@@ -209,7 +251,7 @@ An instance is a top-level definition whose type is a data type (F14).
 | `Flag` | 0 or 1 in an i64 |
 | A data type | the heap form of `docs/host/README.md` |
 | A definition hash | 32 bytes, big-endian (`docs/PLAN.md` section 3) |
-| The base types of section 5 | S4 gives check and eval only; S4 types are not entry types on any target (non-`Nat`/`Flag` definitions are skipped during lowering), and IR lowering (`src/front/lower.c`, `REFUSE_LOWER`) refuses any residual S4 operation inside a lowered `Nat`/`Flag` entry, for each S5 target (Q-S5-2); target encodings: slices S6, S7 and S9 |
+| The base types of section 5 | S4 gives check and eval only; S4 types are not entry types on any target (non-`Nat`/`Flag` definitions are skipped during lowering), and IR lowering (`src/front/lower.c`, `REFUSE_LOWER`) refuses any residual S4 operation inside a lowered `Nat`/`Flag` entry, for each S5 target (Q-S5-2); S6 gives the circuit encodings of `F p`, `Bool`, `U32`, `U64` and `Prod` inside a `zkProve` relation (Q-S6-1); other target encodings: slices S7 and S9 |
 
 ## 8. Host and target
 
@@ -257,6 +299,18 @@ passes `build/esmtool`. On each case, the results of the 6 columns
 with the evaluator. A trap, a signal, a `throw` or a nonzero exit fails
 the gate. Kit rule R2 prohibits
 programs from declaring axioms.
+
+S6 adds two tools on TinyCC: `build/sattool` (`test/sattool.c`) and
+`build/cirtool` (`test/cirtool.c`). `build/langc` keeps the `$(CC)` link
+of S5. The circuit rows of `test/gate.sh` are: 2 circuit lowerings, 16
+circuit refusals (`test/circuit-bad/`), 6 PLONKish circuits and 6 AIR
+circuits with each witness `ok` in `build/sattool`, 14 sat bad rows
+(`test/satcheck/`), 15 air bad rows (`test/aircheck/`), the guest grid
+of 16 witnesses x 2 printers (`test/circuit-grid/`), 2 witnesses x 2
+printers with more public scalars than base AIR rows, where the AIR
+trace grows to hold them (`test/circuit-pub/`), 4 pinned hashes of
+the JSON output bytes and 8 negative E-4 witness rows in
+`build/cirtool`.
 
 ## 9. Open items
 
@@ -372,4 +426,23 @@ equivalent on each lowered program, because `OP_NAT_ADD` requires
 `AddFits` evidence. The gate gives 35 examples, 21 parse refusals, 207
 check refusals, 193 evals, 38 wasm rows, 38 c99 modules, 38 ubtool
 modules, 38 ubsan modules, 38 native builds, 38 esm modules, 21 ub bad
-rows, 13 esm bad rows and 21 db rows. S6 is next.
+rows, 13 esm bad rows and 21 db rows.
+
+Status 2026-12-05: S6 is complete. The USER ruled Q-S6-0 to Q-S6-4. One
+constraint IR (`src/cir.h`, `src/front/circuit.c`) has two printers:
+PLONKish (`--plonkish`, BN254, `notary-plonkish` v1 JSON) and AIR
+(`--air`, Goldilocks, `notary-air` v1 JSON). The E-4 check `cir_check`
+runs in process before `langc` writes, and `build/sattool` checks each
+printed witness independently. `build/cirtool` gives 8 negative E-4
+witness rows. Of the 17 mutants of `notary-lang-work/s6/u5-mutants.md`,
+14 turn a row red and 3 (`M07`, `M07b`, `M07c`) are equivalent: each
+removes one of the redundant `CIRCUIT_UNCONSTRAINED` layers, and the
+two-site mutants `M07+M07b` and `M07+M07c` each turn a row red. The gate
+gives 37 examples, 21 parse refusals, 207 check refusals, 193 evals, 40
+wasm rows, 40 c99 modules, 40 ubtool modules, 40 ubsan modules, 40
+native builds, 40 esm modules, 2001 differential cases x 4 targets with
+0 mismatches, 21 ub bad rows, 13 esm bad rows, 21 db rows, 2 circuit
+lowerings, 16 circuit refusals, 6 PLONKish circuits and 6 AIR circuits
+with each witness `ok`, 14 sat bad rows, 15 air bad rows, the circuit
+grid of 16 witnesses x 2 printers with 0 failures, 4 pinned circuit
+outputs with 0 mismatches and 8 cir unsat rows. S7 is next.
