@@ -1,0 +1,12 @@
+-- S7 U3 refusal: balanced FHE DAG exceeds FHE_MAX_NODES (4096) -> FHE_LOWER.
+def lv0 : Bk -> Ct -> Ct -> Ct := fun (bk : Bk) (a : Ct) (b : Ct) => fheAnd bk a b
+def lv1 : Bk -> Ct -> Ct -> Ct := fun (bk : Bk) (a : Ct) (b : Ct) => fheXor bk (lv0 bk (fheNot a) b) (lv0 bk a (fheNot b))
+def lv2 : Bk -> Ct -> Ct -> Ct := fun (bk : Bk) (a : Ct) (b : Ct) => fheXor bk (lv1 bk (fheNot a) b) (lv1 bk a (fheNot b))
+def lv3 : Bk -> Ct -> Ct -> Ct := fun (bk : Bk) (a : Ct) (b : Ct) => fheXor bk (lv2 bk (fheNot a) b) (lv2 bk a (fheNot b))
+def lv4 : Bk -> Ct -> Ct -> Ct := fun (bk : Bk) (a : Ct) (b : Ct) => fheXor bk (lv3 bk (fheNot a) b) (lv3 bk a (fheNot b))
+def lv5 : Bk -> Ct -> Ct -> Ct := fun (bk : Bk) (a : Ct) (b : Ct) => fheXor bk (lv4 bk (fheNot a) b) (lv4 bk a (fheNot b))
+def lv6 : Bk -> Ct -> Ct -> Ct := fun (bk : Bk) (a : Ct) (b : Ct) => fheXor bk (lv5 bk (fheNot a) b) (lv5 bk a (fheNot b))
+def lv7 : Bk -> Ct -> Ct -> Ct := fun (bk : Bk) (a : Ct) (b : Ct) => fheXor bk (lv6 bk (fheNot a) b) (lv6 bk a (fheNot b))
+def lv8 : Bk -> Ct -> Ct -> Ct := fun (bk : Bk) (a : Ct) (b : Ct) => fheXor bk (lv7 bk (fheNot a) b) (lv7 bk a (fheNot b))
+def lv9 : Bk -> Ct -> Ct -> Ct := fun (bk : Bk) (a : Ct) (b : Ct) => fheXor bk (lv8 bk (fheNot a) b) (lv8 bk a (fheNot b))
+def lv10 : Bk -> Ct -> Ct -> Ct := fun (bk : Bk) (a : Ct) (b : Ct) => fheXor bk (lv9 bk (fheNot a) b) (lv9 bk a (fheNot b))

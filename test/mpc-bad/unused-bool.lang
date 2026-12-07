@@ -1,0 +1,2 @@
+def f : MacKey BN254 2 -> Share BN254 2 -> Bool -> Sum Abort (F BN254) :=
+  fun (k : MacKey BN254 2) (a : Share BN254 2) (_ : Bool) => mpcOpen BN254 2 k a

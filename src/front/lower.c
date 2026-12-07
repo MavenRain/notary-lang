@@ -770,6 +770,43 @@ static int lower_canon(Low *l, Buf *b, const Value *v, Operand *out) {
   case OP_ZK_PROVE:
   case OP_ZK_VERIFY:
     return refuse(l, "a ZK operation");
+  case OP_PK:
+  case OP_SK:
+  case OP_BK:
+  case OP_CT:
+  case OP_SK_VAL:
+  case OP_PK_VAL:
+  case OP_BK_VAL:
+  case OP_CT_VAL:
+  case OP_FHE_SK:
+  case OP_FHE_PK:
+  case OP_FHE_BK:
+  case OP_FHE_ENCRYPT:
+  case OP_FHE_DECRYPT:
+  case OP_FHE_NOT:
+  case OP_FHE_AND:
+  case OP_FHE_OR:
+  case OP_FHE_XOR:
+  case OP_FHE_MUX:
+    return refuse(l, "an FHE operation");
+  case OP_SHARE:
+  case OP_MAC_KEY:
+  case OP_TRIPLE:
+  case OP_ABORT:
+  case OP_ABORT_VAL:
+  case OP_MAC_KEY_VAL:
+  case OP_SHARE_VAL:
+  case OP_TRIPLE_VAL:
+  case OP_MPC_MAC_KEY:
+  case OP_MPC_TRIPLE:
+  case OP_MPC_SHARE:
+  case OP_MPC_ADD:
+  case OP_MPC_SUB:
+  case OP_MPC_SCALE:
+  case OP_MPC_MUL:
+  case OP_MPC_CORRUPT:
+  case OP_MPC_OPEN:
+    return refuse(l, "an MPC operation");
   }
   return internal(l, "an unknown operation");
 }
@@ -1476,6 +1513,43 @@ static int lower_stuck(Low *l, Buf *b, const Value *v, Operand *out) {
   case OP_ZK_PROVE:
   case OP_ZK_VERIFY:
     return refuse(l, "a ZK operation");
+  case OP_PK:
+  case OP_SK:
+  case OP_BK:
+  case OP_CT:
+  case OP_SK_VAL:
+  case OP_PK_VAL:
+  case OP_BK_VAL:
+  case OP_CT_VAL:
+  case OP_FHE_SK:
+  case OP_FHE_PK:
+  case OP_FHE_BK:
+  case OP_FHE_ENCRYPT:
+  case OP_FHE_DECRYPT:
+  case OP_FHE_NOT:
+  case OP_FHE_AND:
+  case OP_FHE_OR:
+  case OP_FHE_XOR:
+  case OP_FHE_MUX:
+    return refuse(l, "an FHE operation");
+  case OP_SHARE:
+  case OP_MAC_KEY:
+  case OP_TRIPLE:
+  case OP_ABORT:
+  case OP_ABORT_VAL:
+  case OP_MAC_KEY_VAL:
+  case OP_SHARE_VAL:
+  case OP_TRIPLE_VAL:
+  case OP_MPC_MAC_KEY:
+  case OP_MPC_TRIPLE:
+  case OP_MPC_SHARE:
+  case OP_MPC_ADD:
+  case OP_MPC_SUB:
+  case OP_MPC_SCALE:
+  case OP_MPC_MUL:
+  case OP_MPC_CORRUPT:
+  case OP_MPC_OPEN:
+    return refuse(l, "an MPC operation");
   }
   return internal(l, "an unknown operation");
 }

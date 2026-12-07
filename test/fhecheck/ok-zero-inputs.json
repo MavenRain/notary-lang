@@ -1,0 +1,12 @@
+{"notary-fhe":1,"params":"tfhe-128-bin-v1","graphs":[
+  {"name":"const_or","key":"0","inputs":[],"nodes":[
+    {"op":"bk","key":"0"},
+    {"op":"const","key":"0","bit":1},
+    {"op":"const","key":"0","bit":0},
+    {"op":"or","bk":0,"args":[1,2]},
+    {"op":"boot","bk":0,"args":[3]},
+    {"op":"not","args":[4]}
+  ],"outputs":[4,5],"witness":[
+    {"in":"","out":"10"}
+  ]}
+]}

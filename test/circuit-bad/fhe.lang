@@ -1,0 +1,8 @@
+-- S7 U2 refusal: FHE ops cannot lower into ZK circuits (CIRCUIT_LOWER).
+def fheSk0 : Sk := fheSk 1
+def fhePk0 : Pk := fhePk fheSk0
+def fheRel : F BN254 -> F BN254 -> Type 0 :=
+  fun (p : F BN254) => fun (w : F BN254) =>
+    Path Bool (fheDecrypt fheSk0 (fheNot (fheEncrypt fhePk0 (fEq BN254 w p)))) false
+def fheProof : Proof :=
+  zkProve (F BN254) (F BN254) fheRel (mkStmt (F BN254) 7) (mkWitness (F BN254) 7) refl

@@ -1,0 +1,2 @@
+-- S7 U3 refusal: Sk binder on a Pi-to-Ct candidate (FHE_ENTRY).
+def bad : Sk -> Ct -> Ct := fun (sk : Sk) (x : Ct) => fheEncrypt (fhePk sk) (fheDecrypt sk x)

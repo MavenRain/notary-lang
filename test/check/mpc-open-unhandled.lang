@@ -1,0 +1,4 @@
+-- TYPE_MISMATCH (S7 U2): mpcOpen returns Sum Abort (F p), not F p.
+def k2 : MacKey BN254 2 := mpcMacKey BN254 2 1
+def s2 : Share BN254 2 := mpcShare BN254 2 k2 2 10
+def bad : F BN254 := mpcOpen BN254 2 k2 s2

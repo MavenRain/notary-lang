@@ -193,10 +193,47 @@ typedef enum {
   OP_PROOF_FROM_BYTES,
   OP_PROOF_EQ,
   OP_ZK_PROVE,
-  OP_ZK_VERIFY
+  OP_ZK_VERIFY,
+  /* S7 U2: FHE (key-tagged bit ciphertexts) and MPC (additive shares with MAC). */
+  OP_PK,
+  OP_SK,
+  OP_BK,
+  OP_CT,
+  OP_SK_VAL,
+  OP_PK_VAL,
+  OP_BK_VAL,
+  OP_CT_VAL,
+  OP_FHE_SK,
+  OP_FHE_PK,
+  OP_FHE_BK,
+  OP_FHE_ENCRYPT,
+  OP_FHE_DECRYPT,
+  OP_FHE_NOT,
+  OP_FHE_AND,
+  OP_FHE_OR,
+  OP_FHE_XOR,
+  OP_FHE_MUX,
+  OP_SHARE,
+  OP_MAC_KEY,
+  OP_TRIPLE,
+  OP_ABORT,
+  OP_ABORT_VAL,
+  OP_MAC_KEY_VAL,
+  OP_SHARE_VAL,
+  OP_TRIPLE_VAL,
+  OP_MPC_MAC_KEY,
+  OP_MPC_TRIPLE,
+  OP_MPC_SHARE,
+  OP_MPC_ADD,
+  OP_MPC_SUB,
+  OP_MPC_SCALE,
+  OP_MPC_MUL,
+  OP_MPC_CORRUPT,
+  OP_MPC_OPEN
 } Op;
 
 #define BYTES_MAX 4096u
+#define MPC_MAX_PARTIES 8u
 
 /* The instance of pure, map, bind and filter (formers F5 and F8). */
 typedef enum {

@@ -1,0 +1,28 @@
+-- S7 U2 gate db round-trip across FHE and MPC types and ops.
+def rtSk : Sk := fheSk 5
+def rtPk : Pk := fhePk rtSk
+def rtBk : Bk := fheBk rtSk
+def rtCtA : Ct := fheEncrypt rtPk true
+def rtCtB : Ct := fheEncrypt rtPk false
+def rtCtNot : Ct := fheNot rtCtA
+def rtCtAnd : Ct := fheAnd rtBk rtCtA rtCtB
+def rtCtOr : Ct := fheOr rtBk rtCtA rtCtB
+def rtCtXor : Ct := fheXor rtBk rtCtA rtCtB
+def rtCtMux : Ct := fheMux rtBk rtCtA rtCtB rtCtNot
+def rtFheDec : Bool := fheDecrypt rtSk rtCtMux
+
+def rtAbort : Abort := abort
+def rtKey : MacKey BN254 3 := mpcMacKey BN254 3 10
+def rtTrip : Triple BN254 3 := mpcTriple BN254 3 rtKey 11
+def rtSA : Share BN254 3 := mpcShare BN254 3 rtKey 12 6
+def rtSB : Share BN254 3 := mpcShare BN254 3 rtKey 13 7
+def rtAdd : Share BN254 3 := mpcAdd BN254 3 rtSA rtSB
+def rtSub : Share BN254 3 := mpcSub BN254 3 rtAdd rtSA
+def rtScale : Share BN254 3 := mpcScale BN254 3 2 rtSub
+def rtMul : Share BN254 3 := mpcMul BN254 3 rtKey rtTrip rtSA rtSB
+def rtBad : Share BN254 3 := mpcCorrupt BN254 3 rtMul
+def rtOpenOk : Sum Abort (F BN254) := mpcOpen BN254 3 rtKey rtScale
+def rtOpenBad : Sum Abort (F BN254) := mpcOpen BN254 3 rtKey rtBad
+def rtGlKey : MacKey Goldilocks 2 := mpcMacKey Goldilocks 2 20
+def rtGlShare : Share Goldilocks 2 := mpcShare Goldilocks 2 rtGlKey 21 9
+def rtGlOpen : Sum Abort (F Goldilocks) := mpcOpen Goldilocks 2 rtGlKey rtGlShare

@@ -9,10 +9,11 @@ Each definition has the hash of its syntax tree as its key. Text files are
 an input format and an export view.
 
 It comes from lang-template with the tcc-wasm host (TinyCC). Status:
-slices S1 to S6 of `docs/PLAN.md` section 9 are complete
+slices S1 to S7 of `docs/PLAN.md` section 9 are complete
 (`docs/STATUS.md`). `langc build` writes Wasm, C99, a native executable,
-an ES module, a PLONKish circuit (`--plonkish`, BN254) or an AIR
-(`--air`, Goldilocks). `docs/PLAN.md` holds the rulings, the slices and
+an ES module, a PLONKish circuit (`--plonkish`, BN254), an AIR
+(`--air`, Goldilocks), an FHE op graph (`--fhe`, TFHE) or an MPC
+circuit (`--mpc`, SPDZ over BN254 or Goldilocks). `docs/PLAN.md` holds the rulings, the slices and
 the open questions.
 
 ## When to use notary-lang (draft)
@@ -37,6 +38,10 @@ the open questions.
 - `docs/STATUS.md` and `docs/VALIDATION.md`: the status and the gate results.
 - `docs/host/README.md`: how to build and test the host kit, and how to
   replace the sample domain in `domain/`.
+- `src/fhe.h`, `src/front/fhe.c` and `src/fhe.c`: the FHE op graph, the
+  E-5 check and the `--fhe` printer (S7).
+- `src/mpc.h`, `src/front/mpc.c` and `src/mpc.c`: the MPC circuit, the
+  E-6 check and the `--mpc` printer (S7).
 
 ## Codebase verbs
 

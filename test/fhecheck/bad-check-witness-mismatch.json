@@ -1,0 +1,6 @@
+{"notary-fhe":1,"params":"tfhe-128-bin-v1","graphs":[
+  {"name":"bad_wit","key":"1","inputs":["ct"],"nodes":[
+    {"op":"input","input":0},
+    {"op":"not","args":[0]}
+  ],"outputs":[1],"witness":[{"in":"0","out":"0"}]}
+]}

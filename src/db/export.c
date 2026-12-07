@@ -107,7 +107,13 @@ static const char *const EX_PLAIN_OK[] = {
   "hashLeaf", "hashNode", "logEmpty", "logSize", "logAppend", "logRoot",
   "mkInclusion", "mkConsistency", "verifyInclusion", "verifyConsistency",
   "Stmt", "mkStmt", "stmtPub", "Witness", "mkWitness", "witnessVal",
-  "Proof", "proofBytes", "proofFromBytes", "proofEq", "zkProve", "zkVerify"
+  "Proof", "proofBytes", "proofFromBytes", "proofEq", "zkProve", "zkVerify",
+  "Pk", "Sk", "Bk", "Ct",
+  "fheSk", "fhePk", "fheBk", "fheEncrypt", "fheDecrypt",
+  "fheNot", "fheAnd", "fheOr", "fheXor", "fheMux",
+  "Share", "MacKey", "Triple", "Abort", "abort",
+  "mpcMacKey", "mpcTriple", "mpcShare", "mpcAdd", "mpcSub",
+  "mpcScale", "mpcMul", "mpcCorrupt", "mpcOpen"
 };
 
 /* ---- decoder ---- */

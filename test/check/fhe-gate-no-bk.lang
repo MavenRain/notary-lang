@@ -1,0 +1,4 @@
+-- TYPE_ARITY (S7 U2): fheAnd requires a bootstrapping key (Bk) plus two ciphertexts.
+def sk0 : Sk := fheSk 1
+def pk0 : Pk := fhePk sk0
+def bad : Ct := fheAnd (fheEncrypt pk0 true) (fheEncrypt pk0 false)

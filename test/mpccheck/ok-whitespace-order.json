@@ -1,0 +1,23 @@
+  {
+	"circuits" : [
+	  {
+	    "witness" : [
+	      {
+	        "out" : { "value" : "9", "status" : "ok" },
+	        "mac" : [ "0" ],
+	        "bits" : "",
+	        "triples" : [],
+	        "shares" : [ { "m" : [ "20", "25" ], "x" : [ "4", "5" ] } ],
+	        "key" : [ "2", "3" ]
+	      }
+	    ],
+	    "output" : 0,
+	    "gates" : [ { "input" : 0, "op" : "input" } ],
+	    "inputs" : { "bits" : 0, "triples" : 0, "shares" : 1 },
+	    "n" : 2,
+	    "field" : "bn254-fr",
+	    "name" : "reordered"
+	  }
+	],
+	"notary-mpc" : 1
+  }

@@ -1,0 +1,61 @@
+-- S7 U2 guest FHE: key-tagged bit ciphertexts (Pk, Sk, Bk, Ct) and total gate ops.
+
+def sk1 : Sk := fheSk 1
+def pk1 : Pk := fhePk sk1
+def bk1 : Bk := fheBk sk1
+
+def ctF : Ct := fheEncrypt pk1 false
+def ctT : Ct := fheEncrypt pk1 true
+
+-- Encrypt and decrypt.
+def encTrue : Bool := fheDecrypt sk1 ctT
+def encFalse : Bool := fheDecrypt sk1 ctF
+
+-- Not.
+def notTrue : Bool := fheDecrypt sk1 (fheNot ctT)
+def notFalse : Bool := fheDecrypt sk1 (fheNot ctF)
+
+-- And truth table.
+def andFF : Bool := fheDecrypt sk1 (fheAnd bk1 ctF ctF)
+def andFT : Bool := fheDecrypt sk1 (fheAnd bk1 ctF ctT)
+def andTF : Bool := fheDecrypt sk1 (fheAnd bk1 ctT ctF)
+def andTT : Bool := fheDecrypt sk1 (fheAnd bk1 ctT ctT)
+
+-- Or truth table.
+def orFF : Bool := fheDecrypt sk1 (fheOr bk1 ctF ctF)
+def orFT : Bool := fheDecrypt sk1 (fheOr bk1 ctF ctT)
+def orTF : Bool := fheDecrypt sk1 (fheOr bk1 ctT ctF)
+def orTT : Bool := fheDecrypt sk1 (fheOr bk1 ctT ctT)
+
+-- Xor truth table.
+def xorFF : Bool := fheDecrypt sk1 (fheXor bk1 ctF ctF)
+def xorFT : Bool := fheDecrypt sk1 (fheXor bk1 ctF ctT)
+def xorTF : Bool := fheDecrypt sk1 (fheXor bk1 ctT ctF)
+def xorTT : Bool := fheDecrypt sk1 (fheXor bk1 ctT ctT)
+
+-- Mux truth table (selector, then-arm, else-arm).
+def muxFFF : Bool := fheDecrypt sk1 (fheMux bk1 ctF ctF ctF)
+def muxFFT : Bool := fheDecrypt sk1 (fheMux bk1 ctF ctF ctT)
+def muxFTF : Bool := fheDecrypt sk1 (fheMux bk1 ctF ctT ctF)
+def muxFTT : Bool := fheDecrypt sk1 (fheMux bk1 ctF ctT ctT)
+def muxTFF : Bool := fheDecrypt sk1 (fheMux bk1 ctT ctF ctF)
+def muxTFT : Bool := fheDecrypt sk1 (fheMux bk1 ctT ctF ctT)
+def muxTTF : Bool := fheDecrypt sk1 (fheMux bk1 ctT ctT ctF)
+def muxTTT : Bool := fheDecrypt sk1 (fheMux bk1 ctT ctT ctT)
+
+-- Wrong-key decrypt: (2 ^ 1) & 1 = 1 regardless of plain bit.
+def sk2 : Sk := fheSk 2
+def wrongKeyTrue : Bool := fheDecrypt sk2 ctT
+def wrongKeyFalse : Bool := fheDecrypt sk2 ctF
+
+-- Mixed-key gate under bk1: view(1, Ct(3, 1)) = (1 ^ 3) & 1 = 0, so 1 & 0 = 0.
+def sk3 : Sk := fheSk 3
+def pk3 : Pk := fhePk sk3
+def ct3T : Ct := fheEncrypt pk3 true
+def mixedKeyAnd : Bool := fheDecrypt sk1 (fheAnd bk1 ctT ct3T)
+
+-- Path refl laws.
+def fheEncDecLaw : Path Bool encTrue true := refl
+def fheNotLaw : Path Bool notFalse true := refl
+def fheXorLaw : Path Bool xorTF true := refl
+def fheWrongKeyIndepLaw : Path Bool wrongKeyTrue wrongKeyFalse := refl

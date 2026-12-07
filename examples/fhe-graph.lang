@@ -1,0 +1,109 @@
+-- S7 U3 guest FHE op graph entries and closed Bool grid definitions.
+
+def sk1 : Sk := fheSk 1
+def pk1 : Pk := fhePk sk1
+def bk1 : Bk := fheBk sk1
+def ctF : Ct := fheEncrypt pk1 false
+def ctT : Ct := fheEncrypt pk1 true
+
+def sk2 : Sk := fheSk 2
+def bk2 : Bk := fheBk sk2
+def sk3 : Sk := fheSk 3
+def pk3 : Pk := fhePk sk3
+def ct3T : Ct := fheEncrypt pk3 true
+
+-- 13 FHE graph entries (Pi chains over Bk and Ct ending in Ct).
+
+def gNot : Ct -> Ct := fun (x : Ct) => fheNot x
+
+def gAnd : Bk -> Ct -> Ct -> Ct := fun (bk : Bk) (a : Ct) (b : Ct) => fheAnd bk a b
+
+def gOr : Bk -> Ct -> Ct -> Ct := fun (bk : Bk) (a : Ct) (b : Ct) => fheOr bk a b
+
+def gXor : Bk -> Ct -> Ct -> Ct := fun (bk : Bk) (a : Ct) (b : Ct) => fheXor bk a b
+
+def gMux : Bk -> Ct -> Ct -> Ct -> Ct :=
+  fun (bk : Bk) (s : Ct) (t : Ct) (e : Ct) => fheMux bk s t e
+
+def gNand : Bk -> Ct -> Ct -> Ct :=
+  fun (bk : Bk) (a : Ct) (b : Ct) => fheNot (fheAnd bk a b)
+
+def gHalfCarry : Bk -> Ct -> Ct -> Ct :=
+  fun (bk : Bk) (a : Ct) (b : Ct) => fheAnd bk (fheXor bk a b) (fheOr bk a b)
+
+def gFullSum : Bk -> Ct -> Ct -> Ct -> Ct :=
+  fun (bk : Bk) (a : Ct) (b : Ct) (c : Ct) => fheXor bk (fheXor bk a b) c
+
+-- Shared subterm via beta-reduction: t is shared across both inputs of fheXor/fheAnd.
+def gDagShare : Bk -> Ct -> Ct -> Ct :=
+  fun (bk : Bk) (a : Ct) (b : Ct) =>
+    (fun (t : Ct) => fheXor bk t (fheAnd bk t (fheNot a))) (fheOr bk a b)
+
+-- Embedded constant ciphertext node.
+def gConstXor : Bk -> Ct -> Ct :=
+  fun (bk : Bk) (x : Ct) => fheXor bk x ctT
+
+-- Embedded bk and constant ciphertext under different keys (tests view semantics).
+def gMixedKey : Ct -> Ct :=
+  fun (x : Ct) => fheXor bk2 x ct3T
+
+-- 7 ct inputs (exercises the 64-row golden-ratio witness path).
+def gWide7 : Bk -> Ct -> Ct -> Ct -> Ct -> Ct -> Ct -> Ct -> Ct :=
+  fun (bk : Bk) (x0 : Ct) (x1 : Ct) (x2 : Ct) (x3 : Ct) (x4 : Ct) (x5 : Ct) (x6 : Ct) =>
+    fheXor bk (fheXor bk (fheAnd bk x0 x1) (fheOr bk x2 x3)) (fheMux bk x4 x5 x6)
+
+-- 0 ct inputs (1 bk input only, 1 witness row with empty in string).
+def gZeroCt : Bk -> Ct :=
+  fun (bk : Bk) => fheAnd bk ctT ctF
+
+-- 38 closed Bool grid definitions (<entry>_<bits>) for differential comparison with fhetool --eval.
+
+def gNot_0 : Bool := fheDecrypt sk1 (gNot ctF)
+def gNot_1 : Bool := fheDecrypt sk1 (gNot ctT)
+
+def gAnd_00 : Bool := fheDecrypt sk1 (gAnd bk1 ctF ctF)
+def gAnd_01 : Bool := fheDecrypt sk1 (gAnd bk1 ctF ctT)
+def gAnd_10 : Bool := fheDecrypt sk1 (gAnd bk1 ctT ctF)
+def gAnd_11 : Bool := fheDecrypt sk1 (gAnd bk1 ctT ctT)
+
+def gOr_00 : Bool := fheDecrypt sk1 (gOr bk1 ctF ctF)
+def gOr_01 : Bool := fheDecrypt sk1 (gOr bk1 ctF ctT)
+def gOr_10 : Bool := fheDecrypt sk1 (gOr bk1 ctT ctF)
+def gOr_11 : Bool := fheDecrypt sk1 (gOr bk1 ctT ctT)
+
+def gXor_00 : Bool := fheDecrypt sk1 (gXor bk1 ctF ctF)
+def gXor_01 : Bool := fheDecrypt sk1 (gXor bk1 ctF ctT)
+def gXor_10 : Bool := fheDecrypt sk1 (gXor bk1 ctT ctF)
+def gXor_11 : Bool := fheDecrypt sk1 (gXor bk1 ctT ctT)
+
+def gMux_001 : Bool := fheDecrypt sk1 (gMux bk1 ctF ctF ctT)
+def gMux_010 : Bool := fheDecrypt sk1 (gMux bk1 ctF ctT ctF)
+def gMux_101 : Bool := fheDecrypt sk1 (gMux bk1 ctT ctF ctT)
+def gMux_110 : Bool := fheDecrypt sk1 (gMux bk1 ctT ctT ctF)
+
+def gNand_01 : Bool := fheDecrypt sk1 (gNand bk1 ctF ctT)
+def gNand_11 : Bool := fheDecrypt sk1 (gNand bk1 ctT ctT)
+
+def gHalfCarry_00 : Bool := fheDecrypt sk1 (gHalfCarry bk1 ctF ctF)
+def gHalfCarry_01 : Bool := fheDecrypt sk1 (gHalfCarry bk1 ctF ctT)
+def gHalfCarry_11 : Bool := fheDecrypt sk1 (gHalfCarry bk1 ctT ctT)
+
+def gFullSum_000 : Bool := fheDecrypt sk1 (gFullSum bk1 ctF ctF ctF)
+def gFullSum_011 : Bool := fheDecrypt sk1 (gFullSum bk1 ctF ctT ctT)
+def gFullSum_101 : Bool := fheDecrypt sk1 (gFullSum bk1 ctT ctF ctT)
+def gFullSum_111 : Bool := fheDecrypt sk1 (gFullSum bk1 ctT ctT ctT)
+
+def gDagShare_00 : Bool := fheDecrypt sk1 (gDagShare bk1 ctF ctF)
+def gDagShare_01 : Bool := fheDecrypt sk1 (gDagShare bk1 ctF ctT)
+def gDagShare_10 : Bool := fheDecrypt sk1 (gDagShare bk1 ctT ctF)
+def gDagShare_11 : Bool := fheDecrypt sk1 (gDagShare bk1 ctT ctT)
+
+def gConstXor_0 : Bool := fheDecrypt sk1 (gConstXor bk1 ctF)
+def gConstXor_1 : Bool := fheDecrypt sk1 (gConstXor bk1 ctT)
+
+def gMixedKey_0 : Bool := fheDecrypt sk1 (gMixedKey ctF)
+def gMixedKey_1 : Bool := fheDecrypt sk1 (gMixedKey ctT)
+
+def gWide7_0000000 : Bool := fheDecrypt sk1 (gWide7 bk1 ctF ctF ctF ctF ctF ctF ctF)
+def gWide7_1010101 : Bool := fheDecrypt sk1 (gWide7 bk1 ctT ctF ctT ctF ctT ctF ctT)
+def gWide7_1111111 : Bool := fheDecrypt sk1 (gWide7 bk1 ctT ctT ctT ctT ctT ctT ctT)

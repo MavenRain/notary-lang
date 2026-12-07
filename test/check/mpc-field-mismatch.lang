@@ -1,0 +1,6 @@
+-- TYPE_MISMATCH (S7 U2): cannot mix BN254 and Goldilocks shares.
+def kb : MacKey BN254 2 := mpcMacKey BN254 2 1
+def kg : MacKey Goldilocks 2 := mpcMacKey Goldilocks 2 2
+def sb : Share BN254 2 := mpcShare BN254 2 kb 3 10
+def sg : Share Goldilocks 2 := mpcShare Goldilocks 2 kg 4 10
+def bad : Share BN254 2 := mpcAdd BN254 2 sb sg

@@ -1,0 +1,26 @@
+{"notary-fhe":1,"params":"tfhe-128-bin-v1","graphs":[
+  {"name":"nand_boot","key":"1","inputs":["bk","ct","ct"],"nodes":[
+    {"op":"input","input":0},
+    {"op":"input","input":1},
+    {"op":"input","input":2},
+    {"op":"and","bk":0,"args":[1,2]},
+    {"op":"boot","bk":0,"args":[3]},
+    {"op":"not","args":[4]}
+  ],"outputs":[5],"witness":[
+    {"in":"00","out":"1"},
+    {"in":"01","out":"1"},
+    {"in":"10","out":"1"},
+    {"in":"11","out":"0"}
+  ]},
+  {"name":"mux_const","key":"1","inputs":["bk","ct"],"nodes":[
+    {"op":"input","input":0},
+    {"op":"input","input":1},
+    {"op":"const","key":"1","bit":1},
+    {"op":"const","key":"1","bit":0},
+    {"op":"mux","bk":0,"args":[1,2,3]},
+    {"op":"boot","bk":0,"args":[4]}
+  ],"outputs":[5],"witness":[
+    {"in":"0","out":"0"},
+    {"in":"1","out":"1"}
+  ]}
+]}

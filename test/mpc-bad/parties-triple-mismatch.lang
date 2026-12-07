@@ -1,0 +1,2 @@
+def f : MacKey Goldilocks 3 -> Triple Goldilocks 4 -> Share Goldilocks 3 -> Sum Abort (F Goldilocks) :=
+  fun (k : MacKey Goldilocks 3) (_ : Triple Goldilocks 4) (a : Share Goldilocks 3) => mpcOpen Goldilocks 3 k a

@@ -69,7 +69,19 @@ static const char *const OP_NAMES[] = {
   [OP_ZK_WITNESS] = "Witness", [OP_WITNESS_VAL] = "mkWitness", [OP_WITNESS_GET] = "witnessVal",
   [OP_PROOF] = "Proof", [OP_PROOF_VAL] = "proofVal",
   [OP_PROOF_BYTES] = "proofBytes", [OP_PROOF_FROM_BYTES] = "proofFromBytes", [OP_PROOF_EQ] = "proofEq",
-  [OP_ZK_PROVE] = "zkProve", [OP_ZK_VERIFY] = "zkVerify"
+  [OP_ZK_PROVE] = "zkProve", [OP_ZK_VERIFY] = "zkVerify",
+  [OP_PK] = "Pk", [OP_SK] = "Sk", [OP_BK] = "Bk", [OP_CT] = "Ct",
+  [OP_SK_VAL] = "skVal", [OP_PK_VAL] = "pkVal", [OP_BK_VAL] = "bkVal", [OP_CT_VAL] = "ctVal",
+  [OP_FHE_SK] = "fheSk", [OP_FHE_PK] = "fhePk", [OP_FHE_BK] = "fheBk",
+  [OP_FHE_ENCRYPT] = "fheEncrypt", [OP_FHE_DECRYPT] = "fheDecrypt",
+  [OP_FHE_NOT] = "fheNot", [OP_FHE_AND] = "fheAnd", [OP_FHE_OR] = "fheOr",
+  [OP_FHE_XOR] = "fheXor", [OP_FHE_MUX] = "fheMux",
+  [OP_SHARE] = "Share", [OP_MAC_KEY] = "MacKey", [OP_TRIPLE] = "Triple",
+  [OP_ABORT] = "Abort", [OP_ABORT_VAL] = "abort",
+  [OP_MAC_KEY_VAL] = "macKeyVal", [OP_SHARE_VAL] = "shareVal", [OP_TRIPLE_VAL] = "tripleVal",
+  [OP_MPC_MAC_KEY] = "mpcMacKey", [OP_MPC_TRIPLE] = "mpcTriple", [OP_MPC_SHARE] = "mpcShare",
+  [OP_MPC_ADD] = "mpcAdd", [OP_MPC_SUB] = "mpcSub", [OP_MPC_SCALE] = "mpcScale",
+  [OP_MPC_MUL] = "mpcMul", [OP_MPC_CORRUPT] = "mpcCorrupt", [OP_MPC_OPEN] = "mpcOpen"
 };
 
 /* The number of arguments of each operation. VARIES: it comes from the
@@ -126,7 +138,19 @@ static const unsigned char OP_ARITY[] = {
   [OP_ZK_WITNESS] = 1, [OP_WITNESS_VAL] = 2, [OP_WITNESS_GET] = 2,
   [OP_PROOF] = 0, [OP_PROOF_VAL] = 4,
   [OP_PROOF_BYTES] = 1, [OP_PROOF_FROM_BYTES] = 1, [OP_PROOF_EQ] = 2,
-  [OP_ZK_PROVE] = 6, [OP_ZK_VERIFY] = 5
+  [OP_ZK_PROVE] = 6, [OP_ZK_VERIFY] = 5,
+  [OP_PK] = 0, [OP_SK] = 0, [OP_BK] = 0, [OP_CT] = 0,
+  [OP_SK_VAL] = 1, [OP_PK_VAL] = 1, [OP_BK_VAL] = 1, [OP_CT_VAL] = 2,
+  [OP_FHE_SK] = 1, [OP_FHE_PK] = 1, [OP_FHE_BK] = 1,
+  [OP_FHE_ENCRYPT] = 2, [OP_FHE_DECRYPT] = 2,
+  [OP_FHE_NOT] = 1, [OP_FHE_AND] = 3, [OP_FHE_OR] = 3,
+  [OP_FHE_XOR] = 3, [OP_FHE_MUX] = 4,
+  [OP_SHARE] = 2, [OP_MAC_KEY] = 2, [OP_TRIPLE] = 2,
+  [OP_ABORT] = 0, [OP_ABORT_VAL] = 0,
+  [OP_MAC_KEY_VAL] = VARIES, [OP_SHARE_VAL] = VARIES, [OP_TRIPLE_VAL] = 3,
+  [OP_MPC_MAC_KEY] = 3, [OP_MPC_TRIPLE] = 4, [OP_MPC_SHARE] = 5,
+  [OP_MPC_ADD] = 4, [OP_MPC_SUB] = 4, [OP_MPC_SCALE] = 4,
+  [OP_MPC_MUL] = 6, [OP_MPC_CORRUPT] = 3, [OP_MPC_OPEN] = 4
 };
 
 typedef enum {
@@ -2661,6 +2685,579 @@ static const Value *zk_verify(Machine *m, const Value *const *a, uint32_t n) {
   return bool_val(m, mdigest_eq(&want, &got));
 }
 
+/* S7 U2: FHE reducers (total, key-tagged bit ciphertexts). */
+static int fhe_key_arg(Machine *m, Op op, Op key_op, const Value *const *a, uint32_t n, uint32_t idx, uint64_t *id, const Value **out) {
+  if (blocked(m, a[idx], op, 0, 0, a, n, out))
+    return 0;
+  if (!val_is(a[idx], key_op) || a[idx]->argc != 1u || a[idx]->args[0]->kind != VAL_NAT) {
+    *out = internal(m, "an FHE operation on a value that is not a canonical key");
+    return 0;
+  }
+  *id = a[idx]->args[0]->nat;
+  return 1;
+}
+
+static int fhe_ct_arg(Machine *m, Op op, const Value *const *a, uint32_t n, uint32_t idx, uint64_t *id, uint64_t *bit, const Value **out) {
+  if (blocked(m, a[idx], op, 0, 0, a, n, out))
+    return 0;
+  if (!val_is(a[idx], OP_CT_VAL) || a[idx]->argc != 2u ||
+      a[idx]->args[0]->kind != VAL_NAT || a[idx]->args[1]->kind != VAL_NAT ||
+      a[idx]->args[1]->nat > 1u) {
+    *out = internal(m, "an FHE operation on a value that is not a canonical ciphertext");
+    return 0;
+  }
+  *id = a[idx]->args[0]->nat;
+  *bit = a[idx]->args[1]->nat;
+  return 1;
+}
+
+static uint64_t fhe_view(uint64_t k, uint64_t ct_id, uint64_t ct_bit) {
+  return ct_id == k ? ct_bit : ((k ^ ct_id) & 1u);
+}
+
+static const Value *fhe_ct_make(Machine *m, uint64_t id, uint64_t bit) {
+  return make(m, VAL_OP, OP_CT_VAL, 0, 2, val_nat(m, id), val_nat(m, bit & 1u), NULL);
+}
+
+static const Value *fhe_sk(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t id = 0;
+  if (!word_arg(m, OP_FHE_SK, a, n, 0u, &id, &out))
+    return out;
+  return make(m, VAL_OP, OP_SK_VAL, 0, 1, val_nat(m, id), NULL, NULL);
+}
+
+static const Value *fhe_pk(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t id = 0;
+  if (!fhe_key_arg(m, OP_FHE_PK, OP_SK_VAL, a, n, 0u, &id, &out))
+    return out;
+  return make(m, VAL_OP, OP_PK_VAL, 0, 1, val_nat(m, id), NULL, NULL);
+}
+
+static const Value *fhe_bk(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t id = 0;
+  if (!fhe_key_arg(m, OP_FHE_BK, OP_SK_VAL, a, n, 0u, &id, &out))
+    return out;
+  return make(m, VAL_OP, OP_BK_VAL, 0, 1, val_nat(m, id), NULL, NULL);
+}
+
+static const Value *fhe_encrypt(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t id = 0;
+  int b = 0;
+  if (!fhe_key_arg(m, OP_FHE_ENCRYPT, OP_PK_VAL, a, n, 0u, &id, &out) ||
+      !bool_arg(m, OP_FHE_ENCRYPT, a, n, 1u, &b, &out))
+    return out;
+  return fhe_ct_make(m, id, b ? 1u : 0u);
+}
+
+static const Value *fhe_decrypt(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t kid = 0;
+  uint64_t cid = 0;
+  uint64_t bit = 0;
+  if (!fhe_key_arg(m, OP_FHE_DECRYPT, OP_SK_VAL, a, n, 0u, &kid, &out) ||
+      !fhe_ct_arg(m, OP_FHE_DECRYPT, a, n, 1u, &cid, &bit, &out))
+    return out;
+  return bool_val(m, fhe_view(kid, cid, bit) != 0u);
+}
+
+static const Value *fhe_not(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t cid = 0;
+  uint64_t bit = 0;
+  if (!fhe_ct_arg(m, OP_FHE_NOT, a, n, 0u, &cid, &bit, &out))
+    return out;
+  return fhe_ct_make(m, cid, 1u - bit);
+}
+
+static const Value *fhe_bin(Machine *m, Op op, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t kid = 0;
+  uint64_t aid = 0;
+  uint64_t abit = 0;
+  uint64_t bid = 0;
+  uint64_t bbit = 0;
+  uint64_t va;
+  uint64_t vb;
+  uint64_t r;
+  if (!fhe_key_arg(m, op, OP_BK_VAL, a, n, 0u, &kid, &out) ||
+      !fhe_ct_arg(m, op, a, n, 1u, &aid, &abit, &out) ||
+      !fhe_ct_arg(m, op, a, n, 2u, &bid, &bbit, &out))
+    return out;
+  va = fhe_view(kid, aid, abit);
+  vb = fhe_view(kid, bid, bbit);
+  r = op == OP_FHE_AND ? (va & vb) : op == OP_FHE_OR ? (va | vb) : (va ^ vb);
+  return fhe_ct_make(m, kid, r);
+}
+
+static const Value *fhe_mux(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t kid = 0;
+  uint64_t sid = 0;
+  uint64_t sbit = 0;
+  uint64_t aid = 0;
+  uint64_t abit = 0;
+  uint64_t bid = 0;
+  uint64_t bbit = 0;
+  uint64_t vs;
+  uint64_t va;
+  uint64_t vb;
+  if (!fhe_key_arg(m, OP_FHE_MUX, OP_BK_VAL, a, n, 0u, &kid, &out) ||
+      !fhe_ct_arg(m, OP_FHE_MUX, a, n, 1u, &sid, &sbit, &out) ||
+      !fhe_ct_arg(m, OP_FHE_MUX, a, n, 2u, &aid, &abit, &out) ||
+      !fhe_ct_arg(m, OP_FHE_MUX, a, n, 3u, &bid, &bbit, &out))
+    return out;
+  vs = fhe_view(kid, sid, sbit);
+  va = fhe_view(kid, aid, abit);
+  vb = fhe_view(kid, bid, bbit);
+  return fhe_ct_make(m, kid, vs ? va : vb);
+}
+
+/* S7 U2: MPC reducers (additive secret sharing with SPDZ-style MAC). */
+typedef struct {
+  Fe fr;
+  uint64_t fg;
+} MpcFe;
+
+typedef struct {
+  uint64_t bad;
+  MpcFe x[MPC_MAX_PARTIES];
+  MpcFe mac[MPC_MAX_PARTIES];
+} MpcShareData;
+
+static MpcFe mpc_fe_zero(void) {
+  MpcFe z;
+  fr_from_u64(&z.fr, 0u);
+  z.fg = 0u;
+  return z;
+}
+
+static MpcFe mpc_fe_from_u64(Op pid, uint64_t x) {
+  MpcFe r = mpc_fe_zero();
+  if (pid == OP_FIELD_BN254)
+    fr_from_u64(&r.fr, x);
+  else
+    r.fg = fg_from_u64(x);
+  return r;
+}
+
+static MpcFe mpc_fe_add(Op pid, MpcFe a, MpcFe b) {
+  MpcFe r = mpc_fe_zero();
+  if (pid == OP_FIELD_BN254)
+    fr_add(&r.fr, &a.fr, &b.fr);
+  else
+    r.fg = fg_add(a.fg, b.fg);
+  return r;
+}
+
+static MpcFe mpc_fe_sub(Op pid, MpcFe a, MpcFe b) {
+  MpcFe r = mpc_fe_zero();
+  if (pid == OP_FIELD_BN254)
+    fr_sub(&r.fr, &a.fr, &b.fr);
+  else
+    r.fg = fg_sub(a.fg, b.fg);
+  return r;
+}
+
+static MpcFe mpc_fe_mul(Op pid, MpcFe a, MpcFe b) {
+  MpcFe r = mpc_fe_zero();
+  if (pid == OP_FIELD_BN254)
+    fr_mul(&r.fr, &a.fr, &b.fr);
+  else
+    r.fg = fg_mul(a.fg, b.fg);
+  return r;
+}
+
+static int mpc_fe_eq(Op pid, MpcFe a, MpcFe b) {
+  return pid == OP_FIELD_BN254 ? fr_eq(&a.fr, &b.fr) : fg_eq(a.fg, b.fg);
+}
+
+static int mpc_fe_is_zero(Op pid, MpcFe a) {
+  return pid == OP_FIELD_BN254 ? fr_is_zero(&a.fr) : fg_is_zero(a.fg);
+}
+
+static const Value *mpc_fe_to_val(Machine *m, Op pid, MpcFe x) {
+  uint64_t w[4] = {0u, 0u, 0u, 0u};
+  if (pid == OP_FIELD_BN254)
+    fr_to_u64x4(w, &x.fr);
+  else
+    w[0] = x.fg;
+  return f_make(m, pid, w);
+}
+
+static int mpc_fe_from_val(const Value *v, Op pid, MpcFe *out) {
+  *out = mpc_fe_zero();
+  if (!f_val_ok(v) || v->args[0]->op != pid)
+    return 0;
+  if (pid == OP_FIELD_BN254) {
+    uint64_t w[4];
+    uint32_t i;
+    for (i = 0; i < 4u; i++)
+      w[i] = v->args[1u + i]->nat;
+    return fr_from_u64x4(&out->fr, w);
+  }
+  out->fg = v->args[1]->nat;
+  return 1;
+}
+
+static uint64_t mpc_mix(uint64_t s, uint64_t i) {
+  uint64_t z = s + (i + 1u) * 0x9e3779b97f4a7c15ULL;
+  z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+  z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+  return z ^ (z >> 31);
+}
+
+static MpcFe mpc_el(Op pid, uint64_t s, uint64_t i) {
+  return mpc_fe_from_u64(pid, mpc_mix(s, i));
+}
+
+static int mpc_parties_arg(Machine *m, Op op, const Value *const *a, uint32_t n, uint32_t idx, uint32_t *parties, const Value **out) {
+  uint64_t k = 0;
+  if (!word_arg(m, op, a, n, idx, &k, out))
+    return 0;
+  if (k < 2u || k > MPC_MAX_PARTIES) {
+    *out = internal(m, "an MPC operation with an invalid party count");
+    return 0;
+  }
+  *parties = (uint32_t)k;
+  return 1;
+}
+
+static int mpc_key_ok(const Value *v) {
+  Op pid;
+  uint32_t parties;
+  uint32_t i;
+  if (!val_is(v, OP_MAC_KEY_VAL) || v->argc < 4u || v->argc > 2u + MPC_MAX_PARTIES)
+    return 0;
+  if (!val_is(v->args[0], OP_FIELD_BN254) && !val_is(v->args[0], OP_FIELD_GOLDILOCKS))
+    return 0;
+  pid = v->args[0]->op;
+  if (v->args[1]->kind != VAL_NAT || v->args[1]->nat < 2u || v->args[1]->nat > MPC_MAX_PARTIES)
+    return 0;
+  parties = (uint32_t)v->args[1]->nat;
+  if (v->argc != 2u + parties)
+    return 0;
+  for (i = 0; i < parties; i++) {
+    if (!f_val_ok(v->args[2u + i]) || v->args[2u + i]->args[0]->op != pid)
+      return 0;
+  }
+  return 1;
+}
+
+static int mpc_share_ok(const Value *v) {
+  Op pid;
+  uint32_t parties;
+  uint32_t i;
+  if (!val_is(v, OP_SHARE_VAL) || v->argc < 7u)
+    return 0;
+  if (!val_is(v->args[0], OP_FIELD_BN254) && !val_is(v->args[0], OP_FIELD_GOLDILOCKS))
+    return 0;
+  pid = v->args[0]->op;
+  if (v->args[1]->kind != VAL_NAT || v->args[1]->nat < 2u || v->args[1]->nat > MPC_MAX_PARTIES)
+    return 0;
+  parties = (uint32_t)v->args[1]->nat;
+  if (v->argc != 3u + 2u * parties)
+    return 0;
+  if (v->args[2]->kind != VAL_NAT || v->args[2]->nat > 1u)
+    return 0;
+  for (i = 0; i < 2u * parties; i++) {
+    if (!f_val_ok(v->args[3u + i]) || v->args[3u + i]->args[0]->op != pid)
+      return 0;
+  }
+  return 1;
+}
+
+static int mpc_key_arg(Machine *m, Op op, const Value *const *a, uint32_t n, uint32_t idx, Op pid, uint32_t parties, MpcFe alphas[MPC_MAX_PARTIES], MpcFe *alpha_sum, const Value **out) {
+  uint32_t i;
+  MpcFe sum = mpc_fe_zero();
+  if (blocked(m, a[idx], op, 0, 0, a, n, out))
+    return 0;
+  if (!mpc_key_ok(a[idx]) || a[idx]->args[0]->op != pid || a[idx]->args[1]->nat != parties) {
+    *out = internal(m, "an MPC operation on a value that is not a canonical MAC key");
+    return 0;
+  }
+  for (i = 0; i < parties; i++) {
+    if (!mpc_fe_from_val(a[idx]->args[2u + i], pid, &alphas[i])) {
+      *out = internal(m, "an MPC MAC key with a non-canonical element");
+      return 0;
+    }
+    sum = mpc_fe_add(pid, sum, alphas[i]);
+  }
+  if (alpha_sum != NULL)
+    *alpha_sum = sum;
+  return 1;
+}
+
+static int mpc_read_share(const Value *v, Op pid, uint32_t parties, MpcShareData *sd) {
+  uint32_t i;
+  if (!mpc_share_ok(v) || v->args[0]->op != pid || v->args[1]->nat != parties)
+    return 0;
+  sd->bad = v->args[2]->nat;
+  for (i = 0; i < parties; i++) {
+    if (!mpc_fe_from_val(v->args[3u + i], pid, &sd->x[i]) ||
+        !mpc_fe_from_val(v->args[3u + parties + i], pid, &sd->mac[i]))
+      return 0;
+  }
+  return 1;
+}
+
+static int mpc_share_arg(Machine *m, Op op, const Value *const *a, uint32_t n, uint32_t idx, Op pid, uint32_t parties, MpcShareData *sd, const Value **out) {
+  if (blocked(m, a[idx], op, 0, 0, a, n, out))
+    return 0;
+  if (!mpc_read_share(a[idx], pid, parties, sd)) {
+    *out = internal(m, "an MPC operation on a value that is not a canonical share");
+    return 0;
+  }
+  return 1;
+}
+
+static int mpc_triple_arg(Machine *m, Op op, const Value *const *a, uint32_t n, uint32_t idx, Op pid, uint32_t parties, MpcShareData *ta, MpcShareData *tb, MpcShareData *tc, const Value **out) {
+  if (blocked(m, a[idx], op, 0, 0, a, n, out))
+    return 0;
+  if (!val_is(a[idx], OP_TRIPLE_VAL) || a[idx]->argc != 3u ||
+      !mpc_read_share(a[idx]->args[0], pid, parties, ta) ||
+      !mpc_read_share(a[idx]->args[1], pid, parties, tb) ||
+      !mpc_read_share(a[idx]->args[2], pid, parties, tc)) {
+    *out = internal(m, "an MPC operation on a value that is not a canonical triple");
+    return 0;
+  }
+  return 1;
+}
+
+static const Value *mpc_share_make(Machine *m, Op pid, uint32_t parties, uint64_t bad, const MpcFe xs[MPC_MAX_PARTIES], const MpcFe ms[MPC_MAX_PARTIES]) {
+  const Value *args[3u + 2u * MPC_MAX_PARTIES];
+  uint32_t i;
+  args[0] = constant(m, pid);
+  args[1] = val_nat(m, parties);
+  args[2] = val_nat(m, bad ? 1u : 0u);
+  for (i = 0; i < parties; i++) {
+    args[3u + i] = mpc_fe_to_val(m, pid, xs[i]);
+    args[3u + parties + i] = mpc_fe_to_val(m, pid, ms[i]);
+  }
+  return val_op(m, VAL_OP, OP_SHARE_VAL, 0, 0, args, 3u + 2u * parties);
+}
+
+static const Value *mpc_deal_share(Machine *m, Op pid, uint32_t parties, MpcFe alpha, uint64_t seed, MpcFe x) {
+  MpcFe xs[MPC_MAX_PARTIES];
+  MpcFe ms[MPC_MAX_PARTIES];
+  MpcFe sx = mpc_fe_zero();
+  MpcFe sm = mpc_fe_zero();
+  uint32_t i;
+  for (i = 0; i + 1u < parties; i++) {
+    xs[i] = mpc_el(pid, seed, (uint64_t)i);
+    ms[i] = mpc_el(pid, seed, (uint64_t)parties + (uint64_t)i);
+    sx = mpc_fe_add(pid, sx, xs[i]);
+    sm = mpc_fe_add(pid, sm, ms[i]);
+  }
+  xs[parties - 1u] = mpc_fe_sub(pid, x, sx);
+  ms[parties - 1u] = mpc_fe_sub(pid, mpc_fe_mul(pid, alpha, x), sm);
+  return mpc_share_make(m, pid, parties, 0u, xs, ms);
+}
+
+static const Value *mpc_mac_key(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  const Value *args[2u + MPC_MAX_PARTIES];
+  Op pid = OP_FIELD_BN254;
+  uint32_t parties = 0;
+  uint64_t seed = 0;
+  uint32_t i;
+  if (!f_pid_arg(m, OP_MPC_MAC_KEY, a, n, &pid, &out) ||
+      !mpc_parties_arg(m, OP_MPC_MAC_KEY, a, n, 1u, &parties, &out) ||
+      !word_arg(m, OP_MPC_MAC_KEY, a, n, 2u, &seed, &out))
+    return out;
+  args[0] = constant(m, pid);
+  args[1] = val_nat(m, parties);
+  for (i = 0; i < parties; i++)
+    args[2u + i] = mpc_fe_to_val(m, pid, mpc_el(pid, seed, (uint64_t)i));
+  return val_op(m, VAL_OP, OP_MAC_KEY_VAL, 0, 0, args, 2u + parties);
+}
+
+static const Value *mpc_triple(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op pid = OP_FIELD_BN254;
+  uint32_t parties = 0;
+  MpcFe alphas[MPC_MAX_PARTIES];
+  MpcFe alpha = mpc_fe_zero();
+  uint64_t seed = 0;
+  MpcFe va;
+  MpcFe vb;
+  MpcFe vc;
+  const Value *sa;
+  const Value *sb;
+  const Value *sc;
+  if (!f_pid_arg(m, OP_MPC_TRIPLE, a, n, &pid, &out) ||
+      !mpc_parties_arg(m, OP_MPC_TRIPLE, a, n, 1u, &parties, &out) ||
+      !mpc_key_arg(m, OP_MPC_TRIPLE, a, n, 2u, pid, parties, alphas, &alpha, &out) ||
+      !word_arg(m, OP_MPC_TRIPLE, a, n, 3u, &seed, &out))
+    return out;
+  va = mpc_el(pid, seed, 0u);
+  vb = mpc_el(pid, seed, 1u);
+  vc = mpc_fe_mul(pid, va, vb);
+  sa = mpc_deal_share(m, pid, parties, alpha, mpc_mix(seed, 2u), va);
+  sb = mpc_deal_share(m, pid, parties, alpha, mpc_mix(seed, 3u), vb);
+  sc = mpc_deal_share(m, pid, parties, alpha, mpc_mix(seed, 4u), vc);
+  return make(m, VAL_OP, OP_TRIPLE_VAL, 0, 3, sa, sb, sc);
+}
+
+static const Value *mpc_share(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op pid = OP_FIELD_BN254;
+  uint32_t parties = 0;
+  MpcFe alphas[MPC_MAX_PARTIES];
+  MpcFe alpha = mpc_fe_zero();
+  uint64_t seed = 0;
+  MpcFe x = mpc_fe_zero();
+  if (!f_pid_arg(m, OP_MPC_SHARE, a, n, &pid, &out) ||
+      !mpc_parties_arg(m, OP_MPC_SHARE, a, n, 1u, &parties, &out) ||
+      !mpc_key_arg(m, OP_MPC_SHARE, a, n, 2u, pid, parties, alphas, &alpha, &out) ||
+      !word_arg(m, OP_MPC_SHARE, a, n, 3u, &seed, &out) ||
+      !f_elem_arg(m, OP_MPC_SHARE, a, n, 4u, pid, &x.fr, &x.fg, &out))
+    return out;
+  return mpc_deal_share(m, pid, parties, alpha, seed, x);
+}
+
+static const Value *mpc_bin(Machine *m, Op op, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op pid = OP_FIELD_BN254;
+  uint32_t parties = 0;
+  MpcShareData sa;
+  MpcShareData sb;
+  MpcFe xs[MPC_MAX_PARTIES];
+  MpcFe ms[MPC_MAX_PARTIES];
+  uint32_t i;
+  if (!f_pid_arg(m, op, a, n, &pid, &out) ||
+      !mpc_parties_arg(m, op, a, n, 1u, &parties, &out) ||
+      !mpc_share_arg(m, op, a, n, 2u, pid, parties, &sa, &out) ||
+      !mpc_share_arg(m, op, a, n, 3u, pid, parties, &sb, &out))
+    return out;
+  for (i = 0; i < parties; i++) {
+    if (op == OP_MPC_ADD) {
+      xs[i] = mpc_fe_add(pid, sa.x[i], sb.x[i]);
+      ms[i] = mpc_fe_add(pid, sa.mac[i], sb.mac[i]);
+    } else {
+      xs[i] = mpc_fe_sub(pid, sa.x[i], sb.x[i]);
+      ms[i] = mpc_fe_sub(pid, sa.mac[i], sb.mac[i]);
+    }
+  }
+  return mpc_share_make(m, pid, parties, sa.bad | sb.bad, xs, ms);
+}
+
+static const Value *mpc_scale(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op pid = OP_FIELD_BN254;
+  uint32_t parties = 0;
+  MpcFe k = mpc_fe_zero();
+  MpcShareData sa;
+  MpcFe xs[MPC_MAX_PARTIES];
+  MpcFe ms[MPC_MAX_PARTIES];
+  uint32_t i;
+  if (!f_pid_arg(m, OP_MPC_SCALE, a, n, &pid, &out) ||
+      !mpc_parties_arg(m, OP_MPC_SCALE, a, n, 1u, &parties, &out) ||
+      !f_elem_arg(m, OP_MPC_SCALE, a, n, 2u, pid, &k.fr, &k.fg, &out) ||
+      !mpc_share_arg(m, OP_MPC_SCALE, a, n, 3u, pid, parties, &sa, &out))
+    return out;
+  for (i = 0; i < parties; i++) {
+    xs[i] = mpc_fe_mul(pid, k, sa.x[i]);
+    ms[i] = mpc_fe_mul(pid, k, sa.mac[i]);
+  }
+  return mpc_share_make(m, pid, parties, sa.bad, xs, ms);
+}
+
+static const Value *mpc_mul(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op pid = OP_FIELD_BN254;
+  uint32_t parties = 0;
+  MpcFe alphas[MPC_MAX_PARTIES];
+  MpcFe alpha = mpc_fe_zero();
+  MpcShareData ta;
+  MpcShareData tb;
+  MpcShareData tc;
+  MpcShareData sx;
+  MpcShareData sy;
+  MpcFe d = mpc_fe_zero();
+  MpcFe e = mpc_fe_zero();
+  MpcFe md = mpc_fe_zero();
+  MpcFe me = mpc_fe_zero();
+  MpcFe de;
+  MpcFe rd;
+  MpcFe re;
+  MpcFe zs[MPC_MAX_PARTIES];
+  MpcFe mzs[MPC_MAX_PARTIES];
+  uint64_t bad;
+  uint32_t i;
+  if (!f_pid_arg(m, OP_MPC_MUL, a, n, &pid, &out) ||
+      !mpc_parties_arg(m, OP_MPC_MUL, a, n, 1u, &parties, &out) ||
+      !mpc_key_arg(m, OP_MPC_MUL, a, n, 2u, pid, parties, alphas, &alpha, &out) ||
+      !mpc_triple_arg(m, OP_MPC_MUL, a, n, 3u, pid, parties, &ta, &tb, &tc, &out) ||
+      !mpc_share_arg(m, OP_MPC_MUL, a, n, 4u, pid, parties, &sx, &out) ||
+      !mpc_share_arg(m, OP_MPC_MUL, a, n, 5u, pid, parties, &sy, &out))
+    return out;
+  for (i = 0; i < parties; i++) {
+    d = mpc_fe_add(pid, d, mpc_fe_sub(pid, sx.x[i], ta.x[i]));
+    e = mpc_fe_add(pid, e, mpc_fe_sub(pid, sy.x[i], tb.x[i]));
+    md = mpc_fe_add(pid, md, mpc_fe_sub(pid, sx.mac[i], ta.mac[i]));
+    me = mpc_fe_add(pid, me, mpc_fe_sub(pid, sy.mac[i], tb.mac[i]));
+  }
+  de = mpc_fe_mul(pid, d, e);
+  for (i = 0; i < parties; i++) {
+    MpcFe db = mpc_fe_mul(pid, d, tb.x[i]);
+    MpcFe ea = mpc_fe_mul(pid, e, ta.x[i]);
+    MpcFe dmb = mpc_fe_mul(pid, d, tb.mac[i]);
+    MpcFe ema = mpc_fe_mul(pid, e, ta.mac[i]);
+    MpcFe ade = mpc_fe_mul(pid, alphas[i], de);
+    zs[i] = mpc_fe_add(pid, tc.x[i], mpc_fe_add(pid, db, ea));
+    if (i == 0u)
+      zs[i] = mpc_fe_add(pid, zs[i], de);
+    mzs[i] = mpc_fe_add(pid, mpc_fe_add(pid, tc.mac[i], mpc_fe_add(pid, dmb, ema)), ade);
+  }
+  rd = mpc_fe_sub(pid, md, mpc_fe_mul(pid, alpha, d));
+  re = mpc_fe_sub(pid, me, mpc_fe_mul(pid, alpha, e));
+  bad = ta.bad | tb.bad | tc.bad | sx.bad | sy.bad |
+        (!mpc_fe_is_zero(pid, rd) ? 1u : 0u) |
+        (!mpc_fe_is_zero(pid, re) ? 1u : 0u);
+  return mpc_share_make(m, pid, parties, bad, zs, mzs);
+}
+
+static const Value *mpc_corrupt(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op pid = OP_FIELD_BN254;
+  uint32_t parties = 0;
+  MpcShareData sa;
+  if (!f_pid_arg(m, OP_MPC_CORRUPT, a, n, &pid, &out) ||
+      !mpc_parties_arg(m, OP_MPC_CORRUPT, a, n, 1u, &parties, &out) ||
+      !mpc_share_arg(m, OP_MPC_CORRUPT, a, n, 2u, pid, parties, &sa, &out))
+    return out;
+  sa.mac[0] = mpc_fe_add(pid, sa.mac[0], mpc_fe_from_u64(pid, 1u));
+  return mpc_share_make(m, pid, parties, sa.bad, sa.x, sa.mac);
+}
+
+static const Value *mpc_open(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op pid = OP_FIELD_BN254;
+  uint32_t parties = 0;
+  MpcFe alphas[MPC_MAX_PARTIES];
+  MpcFe alpha = mpc_fe_zero();
+  MpcShareData sa;
+  MpcFe v = mpc_fe_zero();
+  MpcFe ms = mpc_fe_zero();
+  uint32_t i;
+  if (!f_pid_arg(m, OP_MPC_OPEN, a, n, &pid, &out) ||
+      !mpc_parties_arg(m, OP_MPC_OPEN, a, n, 1u, &parties, &out) ||
+      !mpc_key_arg(m, OP_MPC_OPEN, a, n, 2u, pid, parties, alphas, &alpha, &out) ||
+      !mpc_share_arg(m, OP_MPC_OPEN, a, n, 3u, pid, parties, &sa, &out))
+    return out;
+  for (i = 0; i < parties; i++) {
+    v = mpc_fe_add(pid, v, sa.x[i]);
+    ms = mpc_fe_add(pid, ms, sa.mac[i]);
+  }
+  if (sa.bad != 0u || !mpc_fe_eq(pid, ms, mpc_fe_mul(pid, alpha, v)))
+    return make(m, VAL_OP, OP_INL, 0, 1, constant(m, OP_ABORT_VAL), NULL, NULL);
+  return make(m, VAL_OP, OP_INR, 0, 1, mpc_fe_to_val(m, pid, v), NULL, NULL);
+}
+
 static const Value *reduce_proj(Machine *m, uint32_t inst, uint32_t field, const Value *const *a, uint32_t n) {
   const Value *x = a[0];
   const Value *out;
@@ -2771,6 +3368,10 @@ static int arity_ok(const Machine *m, Op op, uint32_t inst, uint32_t n) {
     return n >= 1u;
   if (op == OP_LOG_VAL)
     return n >= 2u && (n - 2u) % 4u == 0u && (n - 2u) / 4u <= MERKLE_PEAKS;
+  if (op == OP_MAC_KEY_VAL)
+    return n >= 4u && n <= 2u + MPC_MAX_PARTIES;
+  if (op == OP_SHARE_VAL)
+    return n >= 7u && (n - 3u) % 2u == 0u && (n - 3u) / 2u <= MPC_MAX_PARTIES;
   if (OP_ARITY[op] != VARIES)
     return n == (uint32_t)OP_ARITY[op];
   return n == varied_arity(m, op, inst);
@@ -3163,6 +3764,11 @@ static const Value *transp_data(Machine *m, const Value *head, const Value *line
   case OP_FIELD_ID:
   case OP_HASH_ID:
   case OP_PROOF:
+  case OP_PK:
+  case OP_SK:
+  case OP_BK:
+  case OP_CT:
+  case OP_ABORT:
     return base;
   case OP_FIN:
   case OP_KMAP:
@@ -3176,7 +3782,10 @@ static const Value *transp_data(Machine *m, const Value *head, const Value *line
   case OP_ROOT:
   case OP_LOG:
   case OP_INCLUSION:
-  case OP_CONSISTENCY: {
+  case OP_CONSISTENCY:
+  case OP_SHARE:
+  case OP_MAC_KEY:
+  case OP_TRIPLE: {
     const Value *at0 = line_at(m, line, val_iend(m, 0));
     uint32_t level = TRANSP_CONV_BASE + (m->depth + 1u) * 2048u;
     if (at0 == NULL)
@@ -3388,6 +3997,33 @@ static const Value *transp_data(Machine *m, const Value *head, const Value *line
   case OP_PROOF_EQ:
   case OP_ZK_PROVE:
   case OP_ZK_VERIFY:
+  case OP_SK_VAL:
+  case OP_PK_VAL:
+  case OP_BK_VAL:
+  case OP_CT_VAL:
+  case OP_FHE_SK:
+  case OP_FHE_PK:
+  case OP_FHE_BK:
+  case OP_FHE_ENCRYPT:
+  case OP_FHE_DECRYPT:
+  case OP_FHE_NOT:
+  case OP_FHE_AND:
+  case OP_FHE_OR:
+  case OP_FHE_XOR:
+  case OP_FHE_MUX:
+  case OP_ABORT_VAL:
+  case OP_MAC_KEY_VAL:
+  case OP_SHARE_VAL:
+  case OP_TRIPLE_VAL:
+  case OP_MPC_MAC_KEY:
+  case OP_MPC_TRIPLE:
+  case OP_MPC_SHARE:
+  case OP_MPC_ADD:
+  case OP_MPC_SUB:
+  case OP_MPC_SCALE:
+  case OP_MPC_MUL:
+  case OP_MPC_CORRUPT:
+  case OP_MPC_OPEN:
     return internal(m, "a transport along a line that is not a type");
   }
   return transp_stuck(m, line, phi, base);
@@ -4318,6 +4954,22 @@ static const Value *reduce_op(Machine *m, Op op, uint32_t inst, uint32_t field, 
   case OP_WITNESS_VAL:
   case OP_PROOF:
   case OP_PROOF_VAL:
+  case OP_PK:
+  case OP_SK:
+  case OP_BK:
+  case OP_CT:
+  case OP_SK_VAL:
+  case OP_PK_VAL:
+  case OP_BK_VAL:
+  case OP_CT_VAL:
+  case OP_SHARE:
+  case OP_MAC_KEY:
+  case OP_TRIPLE:
+  case OP_ABORT:
+  case OP_ABORT_VAL:
+  case OP_MAC_KEY_VAL:
+  case OP_SHARE_VAL:
+  case OP_TRIPLE_VAL:
     return val_op(m, VAL_OP, op, inst, field, a, n);
   case OP_CTOR:
     return reduce_ctor(m, inst, field, a, n);
@@ -4477,6 +5129,41 @@ static const Value *reduce_op(Machine *m, Op op, uint32_t inst, uint32_t field, 
     return zk_prove(m, a, n);
   case OP_ZK_VERIFY:
     return zk_verify(m, a, n);
+  case OP_FHE_SK:
+    return fhe_sk(m, a, n);
+  case OP_FHE_PK:
+    return fhe_pk(m, a, n);
+  case OP_FHE_BK:
+    return fhe_bk(m, a, n);
+  case OP_FHE_ENCRYPT:
+    return fhe_encrypt(m, a, n);
+  case OP_FHE_DECRYPT:
+    return fhe_decrypt(m, a, n);
+  case OP_FHE_NOT:
+    return fhe_not(m, a, n);
+  case OP_FHE_AND:
+  case OP_FHE_OR:
+  case OP_FHE_XOR:
+    return fhe_bin(m, op, a, n);
+  case OP_FHE_MUX:
+    return fhe_mux(m, a, n);
+  case OP_MPC_MAC_KEY:
+    return mpc_mac_key(m, a, n);
+  case OP_MPC_TRIPLE:
+    return mpc_triple(m, a, n);
+  case OP_MPC_SHARE:
+    return mpc_share(m, a, n);
+  case OP_MPC_ADD:
+  case OP_MPC_SUB:
+    return mpc_bin(m, op, a, n);
+  case OP_MPC_SCALE:
+    return mpc_scale(m, a, n);
+  case OP_MPC_MUL:
+    return mpc_mul(m, a, n);
+  case OP_MPC_CORRUPT:
+    return mpc_corrupt(m, a, n);
+  case OP_MPC_OPEN:
+    return mpc_open(m, a, n);
   case OP_BOOL_IF:
     return reduce_bool_if(m, a, n);
   case OP_BOOL_NOT:
@@ -5747,6 +6434,64 @@ static void print_log_val(Printer *p, const Value *v, int atom) {
     put(p, ")");
 }
 
+static void print_mac_key_val(Printer *p, const Value *v, int atom) {
+  char pm_num[32];
+  uint32_t parties;
+  uint32_t i;
+  if (!mpc_key_ok(v)) {
+    print_other(p, v, atom);
+    return;
+  }
+  parties = (uint32_t)v->args[1]->nat;
+  if (atom)
+    put(p, "(");
+  put(p, "macKeyVal ");
+  put(p, val_is(v->args[0], OP_FIELD_BN254) ? "BN254 " : "Goldilocks ");
+  snprintf(pm_num, sizeof pm_num, "%u", parties);
+  put(p, pm_num);
+  put(p, " [");
+  for (i = 0; i < parties && !p->full; i++) {
+    if (i > 0u)
+      put(p, ", ");
+    print_f_val(p, v->args[2u + i], 1);
+  }
+  put(p, "]");
+  if (atom)
+    put(p, ")");
+}
+
+static void print_share_val(Printer *p, const Value *v, int atom) {
+  char ps_num[32];
+  uint32_t parties;
+  uint32_t i;
+  if (!mpc_share_ok(v)) {
+    print_other(p, v, atom);
+    return;
+  }
+  parties = (uint32_t)v->args[1]->nat;
+  if (atom)
+    put(p, "(");
+  put(p, "shareVal ");
+  put(p, val_is(v->args[0], OP_FIELD_BN254) ? "BN254 " : "Goldilocks ");
+  snprintf(ps_num, sizeof ps_num, "%u %llu", parties, (unsigned long long)v->args[2]->nat);
+  put(p, ps_num);
+  put(p, " [");
+  for (i = 0; i < parties && !p->full; i++) {
+    if (i > 0u)
+      put(p, ", ");
+    print_f_val(p, v->args[3u + i], 1);
+  }
+  put(p, "] [");
+  for (i = 0; i < parties && !p->full; i++) {
+    if (i > 0u)
+      put(p, ", ");
+    print_f_val(p, v->args[3u + parties + i], 1);
+  }
+  put(p, "]");
+  if (atom)
+    put(p, ")");
+}
+
 static void print_value(Printer *p, const Value *v, int atom) {
   uint32_t open = 0;
   uint32_t i;
@@ -5756,7 +6501,7 @@ static void print_value(Printer *p, const Value *v, int atom) {
     return;
   }
   p->depth++;
-  while (is_chain(v) && !val_is(v, OP_KMAP_OF) && !val_is(v, OP_BYTES_VAL) && !val_is(v, OP_F_VAL) && !val_is(v, OP_DIGEST_VAL) && !val_is(v, OP_ROOT_VAL) && !val_is(v, OP_LOG_VAL) && !val_is(v, OP_PROOF_VAL) && !p->full) {
+  while (is_chain(v) && !val_is(v, OP_KMAP_OF) && !val_is(v, OP_BYTES_VAL) && !val_is(v, OP_F_VAL) && !val_is(v, OP_DIGEST_VAL) && !val_is(v, OP_ROOT_VAL) && !val_is(v, OP_LOG_VAL) && !val_is(v, OP_PROOF_VAL) && !val_is(v, OP_MAC_KEY_VAL) && !val_is(v, OP_SHARE_VAL) && !p->full) {
     uint32_t count = v->argc - 1u;
     if (atom) {
       put(p, "(");
@@ -5796,6 +6541,10 @@ static void print_value(Printer *p, const Value *v, int atom) {
     print_log_val(p, v, atom);
   else if (val_is(v, OP_PROOF_VAL))
     print_proof_val(p, v, atom);
+  else if (val_is(v, OP_MAC_KEY_VAL))
+    print_mac_key_val(p, v, atom);
+  else if (val_is(v, OP_SHARE_VAL))
+    print_share_val(p, v, atom);
   else
     print_other(p, v, atom);
   for (i = 0; i < open; i++)

@@ -9,3 +9,5 @@ bn254-on-air.lang --air CIRCUIT_FIELD
 goldilocks-on-plonkish.lang --plonkish CIRCUIT_FIELD
 unconstrained.lang --plonkish CIRCUIT_UNCONSTRAINED
 unconstrained-air.lang --air CIRCUIT_UNCONSTRAINED
+fhe.lang --plonkish CIRCUIT_LOWER
+mpc.lang --plonkish CIRCUIT_LOWER

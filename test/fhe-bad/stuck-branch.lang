@@ -1,0 +1,3 @@
+-- S7 U3 refusal: stuck boolIf over fheDecrypt inside an FHE entry (FHE_LOWER).
+def sk1 : Sk := fheSk 1
+def bad : Ct -> Ct := fun (x : Ct) => boolIf (fheDecrypt sk1 x) x (fheNot x)

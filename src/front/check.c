@@ -168,7 +168,23 @@ typedef enum {
   RULE_PROOF_FROM_BYTES,
   RULE_PROOF_EQ,
   RULE_ZK_PROVE,
-  RULE_ZK_VERIFY
+  RULE_ZK_VERIFY,
+  RULE_FHE_SK,
+  RULE_FHE_KEY,
+  RULE_FHE_ENCRYPT,
+  RULE_FHE_DECRYPT,
+  RULE_FHE_NOT,
+  RULE_FHE_BIN,
+  RULE_FHE_MUX,
+  RULE_MPC_TYPE,
+  RULE_MPC_MAC_KEY,
+  RULE_MPC_TRIPLE,
+  RULE_MPC_SHARE,
+  RULE_MPC_BIN,
+  RULE_MPC_SCALE,
+  RULE_MPC_MUL,
+  RULE_MPC_CORRUPT,
+  RULE_MPC_OPEN
 } Rule;
 
 typedef struct {
@@ -347,6 +363,35 @@ static const Builtin BUILTINS[] = {
   {"proofEq", 2, RULE_PROOF_EQ, OP_PROOF_EQ, OP_BOOL, 0, VIS_GUEST},
   {"zkProve", 6, RULE_ZK_PROVE, OP_ZK_PROVE, OP_PROOF, 0, VIS_GUEST},
   {"zkVerify", 5, RULE_ZK_VERIFY, OP_ZK_VERIFY, OP_BOOL, 0, VIS_GUEST},
+  /* S7 U2: FHE and MPC types and ops. */
+  {"Pk", 0, RULE_TYPE0, OP_PK, OP_NAT, 0, VIS_GUEST},
+  {"Sk", 0, RULE_TYPE0, OP_SK, OP_NAT, 0, VIS_GUEST},
+  {"Bk", 0, RULE_TYPE0, OP_BK, OP_NAT, 0, VIS_GUEST},
+  {"Ct", 0, RULE_TYPE0, OP_CT, OP_NAT, 0, VIS_GUEST},
+  {"fheSk", 1, RULE_FHE_SK, OP_FHE_SK, OP_SK, 0, VIS_GUEST},
+  {"fhePk", 1, RULE_FHE_KEY, OP_FHE_PK, OP_PK, 0, VIS_GUEST},
+  {"fheBk", 1, RULE_FHE_KEY, OP_FHE_BK, OP_BK, 0, VIS_GUEST},
+  {"fheEncrypt", 2, RULE_FHE_ENCRYPT, OP_FHE_ENCRYPT, OP_CT, 0, VIS_GUEST},
+  {"fheDecrypt", 2, RULE_FHE_DECRYPT, OP_FHE_DECRYPT, OP_BOOL, 0, VIS_GUEST},
+  {"fheNot", 1, RULE_FHE_NOT, OP_FHE_NOT, OP_CT, 0, VIS_GUEST},
+  {"fheAnd", 3, RULE_FHE_BIN, OP_FHE_AND, OP_CT, 0, VIS_GUEST},
+  {"fheOr", 3, RULE_FHE_BIN, OP_FHE_OR, OP_CT, 0, VIS_GUEST},
+  {"fheXor", 3, RULE_FHE_BIN, OP_FHE_XOR, OP_CT, 0, VIS_GUEST},
+  {"fheMux", 4, RULE_FHE_MUX, OP_FHE_MUX, OP_CT, 0, VIS_GUEST},
+  {"Share", 2, RULE_MPC_TYPE, OP_SHARE, OP_NAT, 0, VIS_GUEST},
+  {"MacKey", 2, RULE_MPC_TYPE, OP_MAC_KEY, OP_NAT, 0, VIS_GUEST},
+  {"Triple", 2, RULE_MPC_TYPE, OP_TRIPLE, OP_NAT, 0, VIS_GUEST},
+  {"Abort", 0, RULE_TYPE0, OP_ABORT, OP_NAT, 0, VIS_GUEST},
+  {"abort", 0, RULE_VALUE0, OP_ABORT_VAL, OP_ABORT, 0, VIS_GUEST},
+  {"mpcMacKey", 3, RULE_MPC_MAC_KEY, OP_MPC_MAC_KEY, OP_MAC_KEY, 0, VIS_GUEST},
+  {"mpcTriple", 4, RULE_MPC_TRIPLE, OP_MPC_TRIPLE, OP_TRIPLE, 0, VIS_GUEST},
+  {"mpcShare", 5, RULE_MPC_SHARE, OP_MPC_SHARE, OP_SHARE, 0, VIS_GUEST},
+  {"mpcAdd", 4, RULE_MPC_BIN, OP_MPC_ADD, OP_SHARE, 0, VIS_GUEST},
+  {"mpcSub", 4, RULE_MPC_BIN, OP_MPC_SUB, OP_SHARE, 0, VIS_GUEST},
+  {"mpcScale", 4, RULE_MPC_SCALE, OP_MPC_SCALE, OP_SHARE, 0, VIS_GUEST},
+  {"mpcMul", 6, RULE_MPC_MUL, OP_MPC_MUL, OP_SHARE, 0, VIS_GUEST},
+  {"mpcCorrupt", 3, RULE_MPC_CORRUPT, OP_MPC_CORRUPT, OP_SHARE, 0, VIS_GUEST},
+  {"mpcOpen", 4, RULE_MPC_OPEN, OP_MPC_OPEN, OP_SUM, 0, VIS_GUEST},
 };
 
 #define BUILTIN_COUNT ((uint32_t)(sizeof BUILTINS / sizeof BUILTINS[0]))
@@ -3096,6 +3141,223 @@ static const Core *rule_zk_verify(Call *k) {
   return core_op(c, OP_ZK_VERIFY, 0, 0, args, 5);
 }
 
+/* S7 U2: FHE and MPC typing rules. */
+static const Core *rule_fhe_sk(Call *k) {
+  Checker *c = k->c;
+  const Core *seed = check_u64(c, k->args[0]);
+  k->type = tyop(c, OP_SK, 0, NULL, NULL, NULL);
+  return op3(c, OP_FHE_SK, 0, 1, seed, NULL, NULL);
+}
+
+static const Core *rule_fhe_key(Call *k) {
+  Checker *c = k->c;
+  const Core *sk = check(c, k->args[0], tyop(c, OP_SK, 0, NULL, NULL, NULL));
+  k->type = tyop(c, k->b->result, 0, NULL, NULL, NULL);
+  return op3(c, k->b->op, 0, 1, sk, NULL, NULL);
+}
+
+static const Core *rule_fhe_encrypt(Call *k) {
+  Checker *c = k->c;
+  const Core *pk = check(c, k->args[0], tyop(c, OP_PK, 0, NULL, NULL, NULL));
+  const Core *b = pk == NULL ? NULL : check(c, k->args[1], tyop(c, OP_BOOL, 0, NULL, NULL, NULL));
+  k->type = tyop(c, OP_CT, 0, NULL, NULL, NULL);
+  return op3(c, OP_FHE_ENCRYPT, 0, 2, pk, b, NULL);
+}
+
+static const Core *rule_fhe_decrypt(Call *k) {
+  Checker *c = k->c;
+  const Core *sk = check(c, k->args[0], tyop(c, OP_SK, 0, NULL, NULL, NULL));
+  const Core *ct = sk == NULL ? NULL : check(c, k->args[1], tyop(c, OP_CT, 0, NULL, NULL, NULL));
+  k->type = tyop(c, OP_BOOL, 0, NULL, NULL, NULL);
+  return op3(c, OP_FHE_DECRYPT, 0, 2, sk, ct, NULL);
+}
+
+static const Core *rule_fhe_not(Call *k) {
+  Checker *c = k->c;
+  const Value *ct_t = tyop(c, OP_CT, 0, NULL, NULL, NULL);
+  const Core *ct = check(c, k->args[0], ct_t);
+  k->type = ct_t;
+  return op3(c, OP_FHE_NOT, 0, 1, ct, NULL, NULL);
+}
+
+static const Core *rule_fhe_bin(Call *k) {
+  Checker *c = k->c;
+  const Value *ct_t = tyop(c, OP_CT, 0, NULL, NULL, NULL);
+  const Core *bk = check(c, k->args[0], tyop(c, OP_BK, 0, NULL, NULL, NULL));
+  const Core *a = bk == NULL ? NULL : check(c, k->args[1], ct_t);
+  const Core *b = a == NULL ? NULL : check(c, k->args[2], ct_t);
+  k->type = ct_t;
+  return op3(c, k->b->op, 0, 3, bk, a, b);
+}
+
+static const Core *rule_fhe_mux(Call *k) {
+  Checker *c = k->c;
+  const Value *ct_t = tyop(c, OP_CT, 0, NULL, NULL, NULL);
+  const Core *args[4];
+  args[0] = check(c, k->args[0], tyop(c, OP_BK, 0, NULL, NULL, NULL));
+  args[1] = args[0] == NULL ? NULL : check(c, k->args[1], ct_t);
+  args[2] = args[1] == NULL ? NULL : check(c, k->args[2], ct_t);
+  args[3] = args[2] == NULL ? NULL : check(c, k->args[3], ct_t);
+  k->type = ct_t;
+  return core_op(c, OP_FHE_MUX, 0, 0, args, 4);
+}
+
+static int check_mpc_params(Checker *c, const char *name, const Term *tp, const Term *tn,
+                            const Core **p_out, const Core **n_out, const Value **pv_out, const Value **nv_out) {
+  const Core *p = check_field_id(c, tp);
+  const Value *pv = p == NULL ? NULL : here(c, p);
+  const Core *n;
+  const Value *nv;
+  Op pid = OP_FIELD_BN254;
+  if (pv == NULL)
+    return 0;
+  if (!field_id_op(pv, &pid))
+    return FAIL(c, "TYPE_MISMATCH", "%s needs a concrete FieldId (BN254 or Goldilocks), found %s", name, show(c, pv));
+  n = check_u64(c, tn);
+  nv = n == NULL ? NULL : here(c, n);
+  if (nv == NULL)
+    return 0;
+  if (nv->kind != VAL_NAT || nv->nat < 2u || nv->nat > MPC_MAX_PARTIES)
+    return FAIL(c, "MPC_PARTIES", "%s needs a known party count from 2 to %u", name, MPC_MAX_PARTIES);
+  *p_out = p;
+  *n_out = n;
+  if (pv_out != NULL)
+    *pv_out = pv;
+  if (nv_out != NULL)
+    *nv_out = nv;
+  return 1;
+}
+
+static const Core *rule_mpc_type(Call *k) {
+  const Core *p = NULL;
+  const Core *n = NULL;
+  if (!check_mpc_params(k->c, k->b->name, k->args[0], k->args[1], &p, &n, NULL, NULL))
+    return NULL;
+  k->type = val_univ(k->c->m, 0);
+  return op3(k->c, k->b->op, 0, 2, p, n, NULL);
+}
+
+static const Value *mpc_ty(Checker *c, Op op, const Value *pv, const Value *nv) {
+  return tyop(c, op, 2, pv, nv, NULL);
+}
+
+static const Core *rule_mpc_mac_key(Call *k) {
+  Checker *c = k->c;
+  const Core *p = NULL;
+  const Core *n = NULL;
+  const Value *pv = NULL;
+  const Value *nv = NULL;
+  const Core *seed;
+  if (!check_mpc_params(c, k->b->name, k->args[0], k->args[1], &p, &n, &pv, &nv))
+    return NULL;
+  seed = check_u64(c, k->args[2]);
+  k->type = mpc_ty(c, OP_MAC_KEY, pv, nv);
+  return op3(c, OP_MPC_MAC_KEY, 0, 3, p, n, seed);
+}
+
+static const Core *rule_mpc_triple(Call *k) {
+  Checker *c = k->c;
+  const Core *args[4];
+  const Value *pv = NULL;
+  const Value *nv = NULL;
+  if (!check_mpc_params(c, k->b->name, k->args[0], k->args[1], &args[0], &args[1], &pv, &nv))
+    return NULL;
+  args[2] = check(c, k->args[2], mpc_ty(c, OP_MAC_KEY, pv, nv));
+  args[3] = args[2] == NULL ? NULL : check_u64(c, k->args[3]);
+  k->type = mpc_ty(c, OP_TRIPLE, pv, nv);
+  return core_op(c, OP_MPC_TRIPLE, 0, 0, args, 4);
+}
+
+static const Core *rule_mpc_share(Call *k) {
+  Checker *c = k->c;
+  const Core *args[5];
+  const Value *pv = NULL;
+  const Value *nv = NULL;
+  if (!check_mpc_params(c, k->b->name, k->args[0], k->args[1], &args[0], &args[1], &pv, &nv))
+    return NULL;
+  args[2] = check(c, k->args[2], mpc_ty(c, OP_MAC_KEY, pv, nv));
+  args[3] = args[2] == NULL ? NULL : check_u64(c, k->args[3]);
+  args[4] = args[3] == NULL ? NULL : check(c, k->args[4], tyop(c, OP_F, 1, pv, NULL, NULL));
+  k->type = mpc_ty(c, OP_SHARE, pv, nv);
+  return core_op(c, OP_MPC_SHARE, 0, 0, args, 5);
+}
+
+static const Core *rule_mpc_bin(Call *k) {
+  Checker *c = k->c;
+  const Core *args[4];
+  const Value *pv = NULL;
+  const Value *nv = NULL;
+  const Value *st;
+  if (!check_mpc_params(c, k->b->name, k->args[0], k->args[1], &args[0], &args[1], &pv, &nv))
+    return NULL;
+  st = mpc_ty(c, OP_SHARE, pv, nv);
+  args[2] = check(c, k->args[2], st);
+  args[3] = args[2] == NULL ? NULL : check(c, k->args[3], st);
+  k->type = st;
+  return core_op(c, k->b->op, 0, 0, args, 4);
+}
+
+static const Core *rule_mpc_scale(Call *k) {
+  Checker *c = k->c;
+  const Core *args[4];
+  const Value *pv = NULL;
+  const Value *nv = NULL;
+  const Value *st;
+  if (!check_mpc_params(c, k->b->name, k->args[0], k->args[1], &args[0], &args[1], &pv, &nv))
+    return NULL;
+  st = mpc_ty(c, OP_SHARE, pv, nv);
+  args[2] = check(c, k->args[2], tyop(c, OP_F, 1, pv, NULL, NULL));
+  args[3] = args[2] == NULL ? NULL : check(c, k->args[3], st);
+  k->type = st;
+  return core_op(c, OP_MPC_SCALE, 0, 0, args, 4);
+}
+
+static const Core *rule_mpc_mul(Call *k) {
+  Checker *c = k->c;
+  const Core *args[6];
+  const Value *pv = NULL;
+  const Value *nv = NULL;
+  const Value *st;
+  if (!check_mpc_params(c, k->b->name, k->args[0], k->args[1], &args[0], &args[1], &pv, &nv))
+    return NULL;
+  st = mpc_ty(c, OP_SHARE, pv, nv);
+  args[2] = check(c, k->args[2], mpc_ty(c, OP_MAC_KEY, pv, nv));
+  args[3] = args[2] == NULL ? NULL : check(c, k->args[3], mpc_ty(c, OP_TRIPLE, pv, nv));
+  args[4] = args[3] == NULL ? NULL : check(c, k->args[4], st);
+  args[5] = args[4] == NULL ? NULL : check(c, k->args[5], st);
+  k->type = st;
+  return core_op(c, OP_MPC_MUL, 0, 0, args, 6);
+}
+
+static const Core *rule_mpc_corrupt(Call *k) {
+  Checker *c = k->c;
+  const Core *p = NULL;
+  const Core *n = NULL;
+  const Value *pv = NULL;
+  const Value *nv = NULL;
+  const Value *st;
+  const Core *a;
+  if (!check_mpc_params(c, k->b->name, k->args[0], k->args[1], &p, &n, &pv, &nv))
+    return NULL;
+  st = mpc_ty(c, OP_SHARE, pv, nv);
+  a = check(c, k->args[2], st);
+  k->type = st;
+  return op3(c, OP_MPC_CORRUPT, 0, 3, p, n, a);
+}
+
+static const Core *rule_mpc_open(Call *k) {
+  Checker *c = k->c;
+  const Core *args[4];
+  const Value *pv = NULL;
+  const Value *nv = NULL;
+  if (!check_mpc_params(c, k->b->name, k->args[0], k->args[1], &args[0], &args[1], &pv, &nv))
+    return NULL;
+  args[2] = check(c, k->args[2], mpc_ty(c, OP_MAC_KEY, pv, nv));
+  args[3] = args[2] == NULL ? NULL : check(c, k->args[3], mpc_ty(c, OP_SHARE, pv, nv));
+  k->type = tyop(c, OP_SUM, 2, tyop(c, OP_ABORT, 0, NULL, NULL, NULL), tyop(c, OP_F, 1, pv, NULL, NULL), NULL);
+  return core_op(c, OP_MPC_OPEN, 0, 0, args, 4);
+}
+
 static int guest(const Checker *c);
 static int kit_refused(Checker *c, const char *what);
 
@@ -3619,6 +3881,38 @@ static const Core *rule(Call *k) {
     return rule_zk_prove(k);
   case RULE_ZK_VERIFY:
     return rule_zk_verify(k);
+  case RULE_FHE_SK:
+    return rule_fhe_sk(k);
+  case RULE_FHE_KEY:
+    return rule_fhe_key(k);
+  case RULE_FHE_ENCRYPT:
+    return rule_fhe_encrypt(k);
+  case RULE_FHE_DECRYPT:
+    return rule_fhe_decrypt(k);
+  case RULE_FHE_NOT:
+    return rule_fhe_not(k);
+  case RULE_FHE_BIN:
+    return rule_fhe_bin(k);
+  case RULE_FHE_MUX:
+    return rule_fhe_mux(k);
+  case RULE_MPC_TYPE:
+    return rule_mpc_type(k);
+  case RULE_MPC_MAC_KEY:
+    return rule_mpc_mac_key(k);
+  case RULE_MPC_TRIPLE:
+    return rule_mpc_triple(k);
+  case RULE_MPC_SHARE:
+    return rule_mpc_share(k);
+  case RULE_MPC_BIN:
+    return rule_mpc_bin(k);
+  case RULE_MPC_SCALE:
+    return rule_mpc_scale(k);
+  case RULE_MPC_MUL:
+    return rule_mpc_mul(k);
+  case RULE_MPC_CORRUPT:
+    return rule_mpc_corrupt(k);
+  case RULE_MPC_OPEN:
+    return rule_mpc_open(k);
   }
   return NULL;
 }

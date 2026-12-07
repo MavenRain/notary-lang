@@ -1,0 +1,7 @@
+-- S7 U2 refusal: MPC ops cannot lower into ZK circuits (CIRCUIT_LOWER).
+def mpcKey0 : MacKey BN254 2 := mpcMacKey BN254 2 1
+def mpcRel : F BN254 -> F BN254 -> Type 0 :=
+  fun (p : F BN254) => fun (w : F BN254) =>
+    Path (F BN254) (either (fun (_ : Abort) => fZero BN254) (fun (v : F BN254) => v) (mpcOpen BN254 2 mpcKey0 (mpcShare BN254 2 mpcKey0 2 w))) p
+def mpcProof : Proof :=
+  zkProve (F BN254) (F BN254) mpcRel (mkStmt (F BN254) 7) (mkWitness (F BN254) 7) refl

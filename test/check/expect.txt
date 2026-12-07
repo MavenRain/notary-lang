@@ -205,3 +205,13 @@ u32-nonzero-partial.lang REFUSE_PARTIAL
 u64-addfits-partial.lang REFUSE_PARTIAL
 zk-eta-absurd.lang TYPE_MISMATCH
 zk-sys-absurd.lang TYPE_MISMATCH
+fhe-gate-no-bk.lang TYPE_ARITY
+fhe-decrypt-pk.lang TYPE_MISMATCH
+fhe-ct-as-bool.lang TYPE_MISMATCH
+mpc-parties-one.lang MPC_PARTIES
+mpc-parties-zero.lang MPC_PARTIES
+mpc-parties-over.lang MPC_PARTIES
+mpc-parties-neutral.lang MPC_PARTIES
+mpc-field-mismatch.lang TYPE_MISMATCH
+mpc-count-mismatch.lang TYPE_MISMATCH
+mpc-open-unhandled.lang TYPE_MISMATCH

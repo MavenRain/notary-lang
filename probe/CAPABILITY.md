@@ -180,6 +180,13 @@ one constraint IR, the in-process E-4 check and the tools
 14 non-equivalent S6 mutants are killed (3 equivalent, `M07`, `M07b`,
 `M07c`). The S1 probe baseline stays as recorded below.
 
+Status 2026-12-06 (S7): Q-S7-1 to Q-S7-4 are ruled. S7 adds the FHE op
+graph (`--fhe`, `tfhe-128-bin-v1`) and MPC circuit (`--mpc`, SPDZ over
+BN254 or Goldilocks) printers, the in-process E-5 and E-6 checks and the
+tools `build/fhetool`, `build/mpctool` and `build/s7checktool`; the 12
+tools stay on `$(TCC)`. 19 of 19 S7 mutants are killed. The S1 probe
+baseline stays as recorded below.
+
 1. A program is one file, and the driver takes one path (section 2). From
    S3 the unit is the codebase database (`docs/PLAN.md` section 3); `langc
    add FILE` keeps the one-file input form.

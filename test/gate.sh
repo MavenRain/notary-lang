@@ -171,6 +171,8 @@ ir_refused tree.lang "REFUSE_RUNTIME_TREE: tips: "
 ir_refused spine.lang "REFUSE_LOWER: trapHead: heap use has no static bound"
 ir_refused lazy.lang "REFUSE_LOWER: lazy: heap use has no static bound"
 ir_refused hop.lang "REFUSE_LOWER: hopDepth: a recursive fold over a block of families"
+ir_refused fhe.lang "REFUSE_LOWER: fheEntry: the Wasm host does not lower an FHE operation"
+ir_refused mpc.lang "REFUSE_LOWER: mpcEntry: the Wasm host does not lower an MPC operation"
 echo "ir refusals: $irrefusals checked"
 
 # The IR lowerings (S3): `langc
@@ -654,7 +656,7 @@ status=0
 build/langc $(kit examples/kit.txt functions.lang) build examples/functions.lang 2>"$tmp/u.err" || status=$?
 first=$(head -n 1 "$tmp/u.err")
 case "$status:$first" in
-  "2:langc: USAGE: -: build takes one of -o OUT, --c99 OUT, --esm OUT, --native OUT, --plonkish OUT and --air OUT"*) ;;
+  "2:langc: USAGE: -: build takes one of -o OUT, --c99 OUT, --esm OUT, --native OUT, --plonkish OUT, --air OUT, --fhe OUT and --mpc OUT"*) ;;
   *) echo "FAIL usage build no target: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
 esac
 
@@ -1026,6 +1028,17 @@ mkdir -p "$tmp/z19dir"
   [ "$(printf '%s\n' "$z19a" | wc -l | tr -d ' ')" = 79 ] &&
   [ "$z19a" = "$z19b" ]; } ||
   { echo "FAIL langc export s4 full roundtrip: $(head -4 "$tmp/z19.out" | tr '\n' ' ')"; fail=$((fail + 1)); }
+# Row (20): export round-trip with FHE and MPC types and ops (S7 U2).
+dbrows=$((dbrows + 1))
+mkdir -p "$tmp/s7dir"
+{ command -v sqlite3 > /dev/null 2>&1 &&
+  build/langc --db "$tmp/s7a.db" add test/db/s7-roundtrip.lang > "$tmp/s7.out" 2>&1 &&
+  build/langc --db "$tmp/s7a.db" export "$tmp/s7dir" >> "$tmp/s7.out" 2>&1 &&
+  build/langc --db "$tmp/s7b.db" add "$tmp/s7dir/program.lang" >> "$tmp/s7.out" 2>&1 &&
+  s7a=$(e5list "$tmp/s7a.db") && s7b=$(e5list "$tmp/s7b.db") &&
+  [ "$(printf '%s\n' "$s7a" | wc -l | tr -d ' ')" = 65 ] &&
+  [ "$s7a" = "$s7b" ]; } ||
+  { echo "FAIL langc export s7 roundtrip: $(head -4 "$tmp/s7.out" | tr '\n' ' ')"; fail=$((fail + 1)); }
 echo "db rows: $dbrows checked"
 
 # S6 U2/U3/U4: shared CIR lowering, gadget witness, E-4 check, PLONKish and AIR JSON (--plonkish / --air).
@@ -1249,6 +1262,300 @@ if [ "$status" -ne 0 ] || [ "$okrows" -ne 8 ] || [ "$last" != "cir unsat rows: 8
   fail=$((fail + 1))
 fi
 echo "cir unsat rows: $okrows checked"
+
+# S7 U3: FHE op graph IR, E-5 noise check, notary-fhe v1 JSON (--fhe), build/fhetool, bad fixtures, and guest grid.
+fhelow=0
+fhegraphs=0
+fheevals=0
+status=0
+rm -f "$tmp/fhe-graph.json"
+build/langc build examples/fhe-graph.lang --fhe "$tmp/fhe-graph.json" 2>"$tmp/fhe.err" || status=$?
+fhest=0
+fhegot=""
+if [ "$status" -eq 0 ]; then
+  fhegot=$(build/fhetool "$tmp/fhe-graph.json" 2>&1) || fhest=$?
+fi
+if [ "$status" -eq 0 ] && [ "$fhest" -eq 0 ] && [ "$fhegot" = "ok: 13 graphs, 111 plain evals" ]; then
+  fhelow=$((fhelow + 1))
+  fhegraphs=13
+  fheevals=111
+else
+  echo "FAIL fhe-graph: build=$status ($(head -n 1 "$tmp/fhe.err")) fhetool=$fhest ($fhegot)"
+  fail=$((fail + 1))
+fi
+echo "fhe lowerings: $fhelow lowered"
+
+fheref=0
+while read -r ffile fcode; do
+  status=0
+  build/langc check "test/fhe-bad/$ffile" >/dev/null 2>&1 || status=$?
+  [ "$status" -eq 0 ] || { echo "FAIL fhe-bad check $ffile: exit $status"; fail=$((fail + 1)); }
+  status=0
+  rm -f "$tmp/fhe-bad.out"
+  build/langc build "test/fhe-bad/$ffile" --fhe "$tmp/fhe-bad.out" 2>"$tmp/fhe.err" || status=$?
+  first=$(head -n 1 "$tmp/fhe.err")
+  fheref=$((fheref + 1))
+  case "$status:$first" in
+    "1:langc: $fcode: "*)
+      [ ! -e "$tmp/fhe-bad.out" ] || { echo "FAIL fhe-bad $ffile: wrote output on refusal"; fail=$((fail + 1)); } ;;
+    *) echo "FAIL fhe-bad $ffile: want exit 1 and $fcode, got $status: $first"; fail=$((fail + 1)) ;;
+  esac
+done <test/fhe-bad/expect.txt
+fhe_usage() {
+  fu_want="$1"
+  shift
+  status=0
+  build/langc "$@" 2>"$tmp/fhe.err" >/dev/null || status=$?
+  first=$(head -n 1 "$tmp/fhe.err")
+  fheref=$((fheref + 1))
+  case "$status:$first" in
+    "2:langc: USAGE: -: $fu_want"*) ;;
+    *) echo "FAIL fhe usage $*: want exit 2 and $fu_want, got $status: $first"; fail=$((fail + 1)) ;;
+  esac
+}
+fhe_usage "build flag '--fhe' needs an output path" build examples/fhe-graph.lang --fhe
+fhe_usage "build flag '--fhe' needs an output path" build examples/fhe-graph.lang --fhe --air "$tmp/fu.out"
+fhe_usage "--runtime is valid only with -o OUT" build examples/fhe-graph.lang --fhe "$tmp/fu.out" --runtime
+fhe_usage "build takes one target" build examples/fhe-graph.lang --fhe "$tmp/fu1.out" --plonkish "$tmp/fu2.out"
+echo "fhe refusals: $fheref checked"
+
+echo "fhe graphs: $fhegraphs graphs, $fheevals plain evals ok"
+fhebad=0
+while read -r fbfile fbcode; do
+  fhebad=$((fhebad + 1))
+  status=0
+  got=$(build/fhetool "test/fhecheck/$fbfile" 2>&1) || status=$?
+  first=$(printf '%s\n' "$got" | head -n 1)
+  if [ "$fbcode" = ok ]; then
+    case "$status:$first" in
+      "0:ok: "*) ;;
+      *) echo "FAIL fhecheck $fbfile: want exit 0 and ok, got $status: $first"; fail=$((fail + 1)) ;;
+    esac
+  else
+    case "$status:$first" in
+      "1:fhetool: $fbcode: "*) ;;
+      *) echo "FAIL fhecheck $fbfile: want exit 1 and $fbcode, got $status: $first"; fail=$((fail + 1)) ;;
+    esac
+  fi
+done <test/fhecheck/expect.txt
+status=0
+got=$(build/fhetool 2>&1) || status=$?
+first=$(printf '%s\n' "$got" | head -n 1)
+fhebad=$((fhebad + 1))
+case "$status:$first" in
+  "2:fhetool: USAGE: "*) ;;
+  *) echo "FAIL fhetool usage: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+fhetool_usage() {
+  status=0
+  got=$(build/fhetool "$@" 2>&1) || status=$?
+  first=$(printf '%s\n' "$got" | head -n 1)
+  fhebad=$((fhebad + 1))
+  case "$status:$first" in
+    "2:fhetool: USAGE: "*) ;;
+    *) echo "FAIL fhetool usage $*: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
+  esac
+}
+fhetool_usage test/fhecheck/ok-gates.json --eval no_such_graph 00
+fhetool_usage test/fhecheck/ok-gates.json --eval nand_boot 0
+fhetool_usage test/fhecheck/ok-gates.json --eval nand_boot 02
+echo "fhe bad rows: $fhebad checked"
+
+fhegrid=0
+fhegridmis=0
+while read -r fgdef fggraph fgbits; do
+  fhegrid=$((fhegrid + 1))
+  status=0
+  fgev=$(build/langc eval examples/fhe-graph.lang "$fgdef" 2>"$tmp/fhe.err") || status=$?
+  fgbit=""
+  if [ "$status" -eq 0 ]; then
+    case "$fgev" in
+      true) fgbit=1 ;;
+      false) fgbit=0 ;;
+      *) fgbit="bad:$fgev" ;;
+    esac
+  else
+    fgbit="eval-exit-$status"
+  fi
+  fhest=0
+  fgft=""
+  if [ -f "$tmp/fhe-graph.json" ]; then
+    fgft=$(build/fhetool "$tmp/fhe-graph.json" --eval "$fggraph" "$fgbits" 2>&1) || fhest=$?
+  else
+    fhest=1
+    fgft="missing-json"
+  fi
+  if [ "$status" -ne 0 ] || [ "$fhest" -ne 0 ] || [ "$fgbit" != "$fgft" ]; then
+    echo "FAIL fhe grid $fgdef ($fggraph $fgbits): eval=$fgbit fhetool=$fhest:$fgft"
+    fail=$((fail + 1))
+    fhegridmis=$((fhegridmis + 1))
+  fi
+done <test/fhe-grid/cases.txt
+echo "fhe grid: $fhegrid cases, $fhegridmis mismatches"
+
+# S7 U4: MPC circuit IR (plain SPDZ + Bristol Fashion), E-6 MAC check, notary-mpc v1 JSON (--mpc), build/mpctool, bad fixtures, and 2-field guest grid.
+mpclow=0
+mpccircs=0
+mpcevals=0
+status=0
+rm -f "$tmp/mpc-circuit.json"
+build/langc build examples/mpc-circuit.lang --mpc "$tmp/mpc-circuit.json" 2>"$tmp/mpc.err" || status=$?
+mpcst=0
+mpcgot=""
+if [ "$status" -eq 0 ]; then
+  mpcgot=$(build/mpctool "$tmp/mpc-circuit.json" 2>&1) || mpcst=$?
+fi
+if [ "$status" -eq 0 ] && [ "$mpcst" -eq 0 ] && [ "$mpcgot" = "ok: 32 circuits, 288 plain evals" ]; then
+  mpclow=$((mpclow + 1))
+  mpccircs=32
+  mpcevals=288
+else
+  echo "FAIL mpc-circuit: build=$status ($(head -n 1 "$tmp/mpc.err")) mpctool=$mpcst ($mpcgot)"
+  fail=$((fail + 1))
+fi
+echo "mpc lowerings: $mpclow lowered"
+
+mpcref=0
+while read -r mfile mcode; do
+  status=0
+  build/langc check "test/mpc-bad/$mfile" >/dev/null 2>&1 || status=$?
+  [ "$status" -eq 0 ] || { echo "FAIL mpc-bad check $mfile: exit $status"; fail=$((fail + 1)); }
+  status=0
+  rm -f "$tmp/mpc-bad.out"
+  build/langc build "test/mpc-bad/$mfile" --mpc "$tmp/mpc-bad.out" 2>"$tmp/mpc.err" || status=$?
+  first=$(head -n 1 "$tmp/mpc.err")
+  mpcref=$((mpcref + 1))
+  case "$status:$first" in
+    "1:langc: $mcode: "*)
+      [ ! -e "$tmp/mpc-bad.out" ] || { echo "FAIL mpc-bad $mfile: wrote output on refusal"; fail=$((fail + 1)); } ;;
+    *) echo "FAIL mpc-bad $mfile: want exit 1 and $mcode, got $status: $first"; fail=$((fail + 1)) ;;
+  esac
+done <test/mpc-bad/expect.txt
+mpc_usage() {
+  mu_want="$1"
+  shift
+  status=0
+  build/langc "$@" 2>"$tmp/mpc.err" >/dev/null || status=$?
+  first=$(head -n 1 "$tmp/mpc.err")
+  mpcref=$((mpcref + 1))
+  case "$status:$first" in
+    "2:langc: USAGE: -: $mu_want"*) ;;
+    *) echo "FAIL mpc usage $*: want exit 2 and $mu_want, got $status: $first"; fail=$((fail + 1)) ;;
+  esac
+}
+mpc_usage "build flag '--mpc' needs an output path" build examples/mpc-circuit.lang --mpc
+mpc_usage "build flag '--mpc' needs an output path" build examples/mpc-circuit.lang --mpc --fhe "$tmp/mu.out"
+mpc_usage "--runtime is valid only with -o OUT" build examples/mpc-circuit.lang --mpc "$tmp/mu.out" --runtime
+mpc_usage "build takes one target" build examples/mpc-circuit.lang --mpc "$tmp/mu1.out" --fhe "$tmp/mu2.out"
+echo "mpc refusals: $mpcref checked"
+
+echo "mpc circuits: $mpccircs circuits, $mpcevals plain evals ok"
+mpcbad=0
+while read -r mbfile mbcode; do
+  mpcbad=$((mpcbad + 1))
+  status=0
+  got=$(build/mpctool "test/mpccheck/$mbfile" 2>&1) || status=$?
+  first=$(printf '%s\n' "$got" | head -n 1)
+  if [ "$mbcode" = ok ]; then
+    case "$status:$first" in
+      "0:ok: "*) ;;
+      *) echo "FAIL mpccheck $mbfile: want exit 0 and ok, got $status: $first"; fail=$((fail + 1)) ;;
+    esac
+  else
+    case "$status:$first" in
+      "1:mpctool: $mbcode: "*) ;;
+      *) echo "FAIL mpccheck $mbfile: want exit 1 and $mbcode, got $status: $first"; fail=$((fail + 1)) ;;
+    esac
+  fi
+done <test/mpccheck/expect.txt
+status=0
+got=$(build/mpctool 2>&1) || status=$?
+first=$(printf '%s\n' "$got" | head -n 1)
+mpcbad=$((mpcbad + 1))
+case "$status:$first" in
+  "2:mpctool: USAGE: "*) ;;
+  *) echo "FAIL mpctool usage: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+mpctool_usage() {
+  status=0
+  got=$(build/mpctool "$@" 2>&1) || status=$?
+  first=$(printf '%s\n' "$got" | head -n 1)
+  mpcbad=$((mpcbad + 1))
+  case "$status:$first" in
+    "2:mpctool: USAGE: "*) ;;
+    *) echo "FAIL mpctool usage $*: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
+  esac
+}
+mpctool_usage test/mpccheck/ok-bn-linear.json --eval no_such_circuit 0
+mpctool_usage test/mpccheck/ok-bn-linear.json --eval bn_lin 1
+mpctool_usage test/mpccheck/ok-bn-linear.json --eval bn_lin 00
+echo "mpc bad rows: $mpcbad checked"
+
+mpcgrid=0
+mpcgridmis=0
+while read -r mbndef mbncirc mgldef mglcirc mrow; do
+  mpcgrid=$((mpcgrid + 1))
+  for mfpair in "bn|$mbndef|$mbncirc" "gl|$mgldef|$mglcirc"; do
+    mftag=${mfpair%%|*}
+    mfrest=${mfpair#*|}
+    mfdef=${mfrest%%|*}
+    mfcirc=${mfrest#*|}
+    status=0
+    mfev=$(build/langc eval examples/mpc-circuit.lang "$mfdef" 2>"$tmp/mpc.err") || status=$?
+    mpcst=0
+    mfmt=""
+    if [ -f "$tmp/mpc-circuit.json" ]; then
+      mfmt=$(build/mpctool "$tmp/mpc-circuit.json" --eval "$mfcirc" "$mrow" 2>&1) || mpcst=$?
+    else
+      mpcst=1
+      mfmt="missing-json"
+    fi
+    if [ "$status" -ne 0 ] || [ "$mpcst" -ne 0 ] || [ "$mfev" != "$mfmt" ]; then
+      echo "FAIL mpc grid $mftag $mfdef ($mfcirc $mrow): eval=$status:$mfev mpctool=$mpcst:$mfmt"
+      fail=$((fail + 1))
+      mpcgridmis=$((mpcgridmis + 1))
+    fi
+  done
+done <test/mpc-grid/cases.txt
+echo "mpc grid: $mpcgrid cases x 2 fields, $mpcgridmis mismatches"
+
+# S7 U5: deterministic JSON byte pins (fhe-graph, mpc-circuit) and in-process E-5 / E-6 tamper rows.
+s7mis=0
+for s7spec in \
+  "fhe-graph.json:examples/fhe-graph.lang:--fhe:e927a21c20af260ba71728fe651d7913f6577186bffc15d5ed022c5b89a4fe93" \
+  "mpc-circuit.json:examples/mpc-circuit.lang:--mpc:6e0f6fe5d42ec7e2d07813de41e68f82f9adbb2a855658f58649193101c58570"
+do
+  s7file=${s7spec%%:*}
+  s7rest=${s7spec#*:}
+  s7src=${s7rest%%:*}
+  s7rest=${s7rest#*:}
+  s7flag=${s7rest%%:*}
+  s7want=${s7rest#*:}
+  s7out2="$tmp/${s7file%.json}-2.json"
+  rm -f "$s7out2"
+  status=0
+  build/langc build "$s7src" "$s7flag" "$s7out2" 2>"$tmp/s7b.err" || status=$?
+  s7got=""
+  if [ -f "$tmp/$s7file" ]; then
+    s7got=$(shasum -a 256 "$tmp/$s7file" | cut -c1-64)
+  fi
+  if [ "$status" -ne 0 ] || [ ! -f "$tmp/$s7file" ] || [ ! -f "$s7out2" ] || ! cmp -s "$tmp/$s7file" "$s7out2" || [ "$s7got" != "$s7want" ]; then
+    echo "FAIL s7 bytes $s7file: build2=$status want $s7want, got ${s7got:-missing}"
+    fail=$((fail + 1))
+    s7mis=$((s7mis + 1))
+  fi
+done
+echo "s7 bytes: 2 outputs pinned, $s7mis mismatches"
+
+status=0
+got=$(build/s7checktool 2>&1) || status=$?
+okrows=$(printf '%s\n' "$got" | rg -c '^ok ' || echo 0)
+last=$(printf '%s\n' "$got" | tail -n 1)
+if [ "$status" -ne 0 ] || [ "$okrows" -ne 44 ] || [ "$last" != "s7 check rows: 44 checked" ]; then
+  echo "FAIL s7checktool: exit $status, ok=$okrows ($last)"
+  fail=$((fail + 1))
+fi
+echo "s7 check rows: $okrows checked"
 
 # design/DESIGN.md keeps the USER request byte-exact, so the scan skips it.
 if rg -n -g '!design/DESIGN.md' '\x{2013}|\x{2014}' . >/dev/null; then

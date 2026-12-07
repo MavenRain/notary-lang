@@ -1,0 +1,3 @@
+-- TYPE_MISMATCH (S7 U2): Ct cannot be used where Bool is expected.
+def pk0 : Pk := fhePk (fheSk 1)
+def bad : Bool := fheEncrypt pk0 true

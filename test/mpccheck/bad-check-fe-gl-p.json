@@ -1,0 +1,1 @@
+{"notary-mpc":1,"circuits":[{"name":"c","field":"goldilocks","n":2,"inputs":{"shares":1,"triples":0,"bits":0},"gates":[{"op":"input","input":0}],"output":0,"witness":[{"key":["18446744069414584321","3"],"shares":[{"x":["4","5"],"m":["12","15"]}],"triples":[],"bits":"","mac":["0"],"out":{"status":"ok","value":"9"}}]}]}

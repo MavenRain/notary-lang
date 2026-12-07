@@ -1,0 +1,4 @@
+-- S7 U3 refusal: Bool binder on a Pi-to-Ct candidate (FHE_ENTRY).
+def sk1 : Sk := fheSk 1
+def pk1 : Pk := fhePk sk1
+def bad : Bool -> Ct := fun (b : Bool) => fheEncrypt pk1 b

@@ -1,0 +1,2 @@
+-- MPC_PARTIES (S7 U2): party count 0 is below minimum 2.
+def bad : Type 0 := Share BN254 0

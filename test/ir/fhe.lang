@@ -1,0 +1,7 @@
+-- S7 U2 REFUSE_LOWER: scalar entry with a residual fheNot operation.
+def sk0 : Sk := fheSk 1
+def pk0 : Pk := fhePk sk0
+def ctT : Ct := fheEncrypt pk0 true
+def ctF : Ct := fheEncrypt pk0 false
+def fheEntry : Flag -> Nat :=
+  fun (f : Flag) => option 0 (fun (_ : Ct) => 1) (flagIf f (some (fheNot (flagIf f ctT ctF))) none)

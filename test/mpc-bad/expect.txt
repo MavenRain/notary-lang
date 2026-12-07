@@ -1,0 +1,15 @@
+no-entry.lang MPC_ENTRY
+no-key.lang MPC_ENTRY
+two-keys.lang MPC_ENTRY
+bad-binder-type.lang MPC_ENTRY
+field-mismatch.lang MPC_ENTRY
+parties-share-mismatch.lang MPC_PARTIES
+parties-triple-mismatch.lang MPC_PARTIES
+not-open.lang MPC_LOWER
+closed-share.lang MPC_LOWER
+triple-reuse.lang MPC_LOWER
+unused-bool.lang MPC_LOWER
+closed-key-open.lang MPC_LOWER
+nonconst-scale.lang MPC_LOWER
+too-many-shares.lang MPC_LOWER
+closed-triple.lang MPC_LOWER

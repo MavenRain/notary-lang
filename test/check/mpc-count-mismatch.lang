@@ -1,0 +1,6 @@
+-- TYPE_MISMATCH (S7 U2): cannot mix 2-party and 3-party shares.
+def k2 : MacKey BN254 2 := mpcMacKey BN254 2 1
+def k3 : MacKey BN254 3 := mpcMacKey BN254 3 2
+def s2 : Share BN254 2 := mpcShare BN254 2 k2 3 10
+def s3 : Share BN254 3 := mpcShare BN254 3 k3 4 10
+def bad : Share BN254 2 := mpcAdd BN254 2 s2 s3

@@ -1,0 +1,1 @@
+{"notary-mpc":2,"circuits":[{"name":"c","field":"bn254-fr","n":2,"inputs":{"shares":1,"triples":0,"bits":0},"gates":[{"op":"input","input":0}],"output":0,"witness":[{"key":["2","3"],"shares":[{"x":["4","5"],"m":["20","25"]}],"triples":[],"bits":"","mac":["0"],"out":{"status":"ok","value":"9"}}]}]}

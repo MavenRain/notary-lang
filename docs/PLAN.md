@@ -210,8 +210,10 @@ kit. notary-lang ports the same kernel (ruled, Q-S1-4).
 
 The groups follow R6 and the S1 rulings (section 1). A row is in only if
 the protocol of R6 needs it. S4 implements the first four groups (words,
-field, record and ZK) with check and eval. The remaining groups stay draft
-until their slices (S7: FHE, MPC; S9: governance).
+field, record and ZK) with check and eval. S7 implements the FHE and MPC
+groups with check and eval (Q-S7-1 and Q-S7-2 of
+`notary-lang-work/USER-ASK.md`). The governance group stays draft until
+slice S9.
 
 | Group | Types | Operations |
 |---|---|---|
@@ -219,8 +221,8 @@ until their slices (S7: FHE, MPC; S9: governance).
 | Field (S4) | `FieldId` (`BN254`, `Goldilocks`), `F p`, `NonZero (F p)` | `fZero`, `fOne`, `fAdd`, `fSub`, `fMul`, `fNeg`, `fInv` on `NonZero (F p)`, `fEq`, `fFromU64`, `fFromBytes`, `fToBytes` |
 | Record (S4) | `HashId` (`Sha256`, `Poseidon2`), `Digest h`, `Log h`, `Root h`, `Inclusion h`, `Consistency h` | `digestOf`, `digestBytes`, `digestEq`, `rootOf`, `rootBytes`, `rootEq`, `hashLeaf`, `hashNode`, `logEmpty`, `logSize`, `logAppend`, `logRoot`, `mkInclusion`, `mkConsistency`, `verifyInclusion`, `verifyConsistency` (RFC 9162 over an opaque O(log n) MMR) |
 | ZK (S4; circuits S6) | `Stmt`, `Witness`, `Proof` | `mkStmt`, `stmtPub`, `mkWitness`, `witnessVal`, `proofBytes`, `proofFromBytes`, `proofEq`, `zkProve` (takes `r : Rel (stmtPub P s) (witnessVal W w)`), `zkVerify` (Poseidon2 statement-bound digest hiding the witness) |
-| FHE (TFHE, Q-S1-8) | `Pk`, `Sk`, `Bk` (bootstrap key), `Ct` (one bit) | encrypt, decrypt, `not`, `and`, `or`, `xor`, `mux`; a bootstrap follows each binary gate |
-| MPC (SPDZ, Q-S1-9) | `Share n`, `MacKey`, `Triple`, `Abort` | share, add, mul with a Beaver triple, open with a MAC check (`Abort` on a bad MAC) |
+| FHE (TFHE, Q-S1-8; S7) | `Pk`, `Sk`, `Bk` (bootstrap key), `Ct` (one bit) | `fheSk`, `fhePk`, `fheBk`, `fheEncrypt`, `fheDecrypt`, `fheNot`, `fheAnd`, `fheOr`, `fheXor`, `fheMux`; `fheAnd`, `fheOr`, `fheXor` and `fheMux` take the `Bk`, and a bootstrap follows each of these gates |
+| MPC (SPDZ, Q-S1-9; S7) | `Share p n`, `MacKey p n`, `Triple p n` (party count `2 <= n <= 8`), `Abort` | `abort`, `mpcMacKey` and `mpcTriple` (the dealer constructors, section 10 Q-S7-1 (a)), `mpcShare`, `mpcAdd`, `mpcSub`, `mpcScale`, `mpcMul` (uses one `Triple`), `mpcOpen` (gives `Sum Abort (F p)`; `inl abort` on a bad MAC), `mpcCorrupt` (a bad MAC for the negative tests) |
 | Governance | `Model`, `Prompt`, `Genome`, `Fitness`, `Seed`, `GovProof` | `infer` (deterministic, greedy, fixed token bound), select, crossover, mutate, `amend`, prove and verify a `GovProof` |
 
 The roles of the three primitives (ruled, Q-S1-10): ZK proves each append
@@ -292,7 +294,7 @@ turns a gate row red (14 of 14 killed).
 | PLONKish, AIR | one constraint IR, two printers (columns, gates, copy constraints, lookups; trace and transition constraints) | the witness of each grid case satisfies each constraint |
 | RISC-V zkVM ELF | RISC-V ELF writer in C for SP1 (Q-S1-13: the ISA and the syscall set of the SP1 release that S8 pins) | a RISC-V emulator gives the eval results |
 | FHE op graph | a DAG of TFHE operations, with bootstraps after binary gates | a plain evaluator of the graph gives the eval results |
-| MPC circuit | circuit format open (Q-S7-2) | a plain evaluator of the circuit gives the eval results |
+| MPC circuit | an arithmetic SPDZ circuit over `F p`, with a Bristol Fashion section for the boolean sub-parts (section 10 Q-S7-2 (a)) | a plain evaluator of the circuit gives the eval results |
 
 S5 rulings (`notary-lang-work/USER-ASK.md`): Q-S5-1 accepts the S4 pin and
 adds `.kanon-replies/` to `.gitignore`. Q-S5-2 emits the current IR only
@@ -316,6 +318,23 @@ and Goldilocks only for `--air` (`CIRCUIT_FIELD`), and the C tool
 `build/sattool`. S6 mutants (`notary-lang-work/s6/u5-mutants.md`): 14
 KILLED, 3 EQUIVALENT (`M07`, `M07b`, `M07c`, redundant
 `CIRCUIT_UNCONSTRAINED` layers).
+
+S7 rulings (`notary-lang-work/USER-ASK.md`): the S6 pin (`85f7d1c`, tree
+`0c6eca30aeb1`) matched, so there is no Q-S7-0. Q-S7-1 gives the FHE
+scope: the core types `Pk`, `Sk`, `Bk`, `Ct`, 10 operations, an explicit
+`boot` node after each `and`, `or`, `xor` and `mux` gate, the parameter
+set `tfhe-128-bin-v1` and the in-process E-5 check `fhe_check`
+(`FHE_NOISE`). Q-S7-2 gives the MPC scope: the core types `Share p n`,
+`MacKey p n`, `Triple p n`, `Abort` with its value `abort`, 9
+operations, the dealer constructors in `langc` for eval and the test
+grid only (section 10, Q-S7-1 (a)), the arithmetic SPDZ circuit with a
+Bristol Fashion section (section 10, Q-S7-2 (a)) and the in-process E-6
+check `mpc_check` (`MPC_CHECK`). Q-S7-3 gives the `notary-fhe` v1 JSON,
+the `notary-mpc` v1 JSON and the codes `FHE_ENTRY`, `FHE_LOWER`,
+`FHE_NOISE`, `FHE_CHECK`, `MPC_ENTRY`, `MPC_LOWER`, `MPC_PARTIES` and
+`MPC_CHECK`. Q-S7-4 gives `langc build PROG {--fhe|--mpc} OUT` and the
+C tools `build/fhetool`, `build/mpctool` and `build/s7checktool`. S7
+mutants (`notary-lang-work/s7/u5-mutants.md`): 19 KILLED, 0 SURVIVED.
 
 ## 8. The agent surface
 
@@ -349,7 +368,7 @@ KILLED, 3 EQUIVALENT (`M07`, `M07b`, `M07c`, redundant
 | S10 | `fmt`, `check --json`, `query`, `mcp`, `SKILL.md`, `AGENTS.md`, the README table, `docs/TOKENS.md` | `fmt` fixed point; MCP calls answer; the token table is reproducible |
 | S11 | Discovery and funding files, the OpenAPI description, the x402 endpoint, the registry entry | the 402 response carries the price; the files validate |
 
-Status 2026-12-05: slices S1 to S6 are complete (`SPEC.md` section 10). S7
+Status 2026-12-06: slices S1 to S7 are complete (`SPEC.md` section 10). S8
 is next.
 
 ## 10. Open questions (later slices)
@@ -368,10 +387,14 @@ question asks it.
   the test grid only, and the protocol reads triples and MAC key shares
   from a typed file whose source is out of scope. (b) An OT-based offline
   phase (MASCOT shape) in C.
+  RULED 2026-12-06 (USER): (a). S7 gives the dealer constructors
+  `mpcMacKey` and `mpcTriple` in `langc` for eval and the test grid only
+  (section 5; `SPEC.md` O17).
 - Q-S7-2 (S7). The MPC circuit form. Bristol Fashion holds boolean
   circuits, and SPDZ over `F` is arithmetic. (a) An arithmetic circuit
   listing over `F` for SPDZ, and Bristol Fashion only for the boolean
   parts. (b) Bristol Fashion only, over the bits of each word.
+  RULED 2026-12-06 (USER): (a) (section 7; `SPEC.md` O18).
 - Q-S9-1 (S9). The scorer of Q-S1-12. (a) A static size bound that the
   PLONKish prover can take in one proof (S9 measures it), and the
   `GovProof` also proves the selection and the commit gate. (b) The

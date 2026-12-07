@@ -1,33 +1,40 @@
 # Validation
 
-Date: 2026-12-05. Tools (`PIN`): `tcc 0.9.28rc 2026-09-04 mob@0fb54300`
+Date: 2026-12-06. Tools (`PIN`): `tcc 0.9.28rc 2026-09-04 mob@0fb54300`
 (AArch64 Darwin), `node v23.10.0`, `wasm-validate` and `wasm-objdump
 1.0.39`, SQLite `3.54.1`. Host executable: `build/langc` on base commit
-`d49a6ef` (`S5: add C99, native and ES module targets`, tree
-`a832de1f31fd`) with S6 staged.
+`85f7d1c` (`S6: add PLONKish and AIR circuit printers and E-4 check`,
+tree `0c6eca30aeb1`) with S7 staged.
 
-`make check` (run through `sh notary-lang-work/s6/gate.sh stage`) passes:
+`make check` (run through `sh notary-lang-work/s7/gate.sh stage`) passes:
 it links `build/langc` with `$(CC)`, `build/probe/sqlite3-cc.o` and
 `libtcc.a`, builds `build/fronttool`, `build/pathtool`,
 `build/notraptool`, `build/ubtool`, `build/esmtool`, `build/dbtool`,
-`build/sattool`, `build/cirtool` and `build/probe/sqlite-probe` with
-TinyCC (`-std=c99 -Wall -Werror`), checks all C sources in 10 groups
+`build/sattool`, `build/cirtool`, `build/fhetool`, `build/mpctool`,
+`build/s7checktool` and `build/probe/sqlite-probe` with
+TinyCC (`-std=c99 -Wall -Werror`), checks all C sources in 13 groups
 with `cc -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only`,
 and runs `test/gate.sh`, `test/review.sh`,
 `build/fronttool` and `build/pathtool` with zero failures (`examples:
-37`, `parse refusals: 21`, `check refusals: 207`, `kit-only refusals:
-10`, `time hint: 1`, `evals: 193`, `builds: 1`, `ir: 37`, `ir refusals:
-6`, `ir lowerings: 2`, `notrap modules: 4`, `notrap bad rows: 9`, `spine
-evals: 10`, `wasm: 40`, `c99: 40 modules built`, `ub modules: 40
-checked`, `ubsan: 40 modules, 0 reports`, `native: 40 built`, `esm: 40
-modules`, `esm modules: 40 checked`, `differential: 2001 cases x 4
+41`, `parse refusals: 21`, `check refusals: 217`, `kit-only refusals:
+10`, `time hint: 1`, `evals: 242`, `builds: 1`, `ir: 41`, `ir refusals:
+8`, `ir lowerings: 2`, `notrap modules: 4`, `notrap bad rows: 9`, `spine
+evals: 10`, `wasm: 44`, `c99: 44 modules built`, `ub modules: 44
+checked`, `ubsan: 44 modules, 0 reports`, `native: 44 built`, `esm: 44
+modules`, `esm modules: 44 checked`, `differential: 2001 cases x 4
 targets, 0 mismatches`, `ub bad rows: 21 checked`, `esm bad rows: 13
-checked`, `sqlite: PROBE OK`, `db rows: 21`, `circuit lowerings: 2`,
-`circuit refusals: 16`, `plonkish: 6 circuits, 6 witnesses ok`, `sat bad
+checked`, `sqlite: PROBE OK`, `db rows: 22`, `circuit lowerings: 2`,
+`circuit refusals: 18`, `plonkish: 6 circuits, 6 witnesses ok`, `sat bad
 rows: 14`, `air: 6 circuits, 6 witnesses ok`, `air bad rows: 15`,
 `circuit grid: 16 witnesses x 2 printers, 0 failures`,
 `circuit pub: 2 witnesses x 2 printers, 0 failures`, `circuit bytes: 4
-outputs pinned, 0 mismatches`, `cir unsat rows: 8`, `gate: 0 failures`,
+outputs pinned, 0 mismatches`, `cir unsat rows: 8`, `fhe lowerings: 1`,
+`fhe refusals: 11`, `fhe graphs: 13 graphs, 111 plain evals ok`, `fhe
+bad rows: 25`, `fhe grid: 38 cases, 0 mismatches`, `mpc lowerings: 1`,
+`mpc refusals: 19`, `mpc circuits: 32 circuits, 288 plain evals ok`,
+`mpc bad rows: 48`, `mpc grid: 39 cases x 2 fields, 0 mismatches`, `s7
+bytes: 2 outputs pinned, 0 mismatches`, `s7 check rows: 44`, `gate: 0
+failures`,
 plus 27 smoke rows with 0 failures).
 
 The S1 probe adds `probe/sqlite-probe.c` and `probe/CAPABILITY.md`. It
@@ -38,7 +45,7 @@ sqlite 3.54.1 tables 5 defs 1 foreign_keys 0`.
 
 The S2 kernel port and R1 checker add the Cubical TT kernel (`Path`,
 `PathP`, `I`, `transp`, `hcomp`, `Glue`), overflow and divisor evidence,
-and `test/notraptool.c`. They check 4 no-trap Wasm modules, 40 valid Wasm
+and `test/notraptool.c`. They check 4 no-trap Wasm modules, 44 valid Wasm
 modules total, 2001 differential Wasm vs `langc eval` cases with 0
 mismatches (where any `trap` fails), and the `test/review.sh`,
 `build/fronttool` and `build/pathtool` regressions. Refusals cover 9 bad
@@ -105,15 +112,15 @@ closed by `p2Root0`, `p2ShaDiff` and `shaConBadRoot1`).
 
 The S5 targets add `src/c99.c`, `src/native.c`, `src/esm.c`,
 `test/ubtool.c`, `test/esmtool.c` and `test/run-esm.mjs`. They check:
-- C99 (`src/c99.c`): 40 modules build with `cc -std=c99 -Wall -Wextra
+- C99 (`src/c99.c`): 44 modules build with `cc -std=c99 -Wall -Wextra
   -Werror` and with `tcc -std=c99 -Wall -Werror`. `build/ubtool` checks
-  the 40 modules and refuses the 21 bad rows of `test/ub/bad/`. One clang
+  the 44 modules and refuses the 21 bad rows of `test/ub/bad/`. One clang
   UBSan build (`-fsanitize=undefined,integer
   -fno-sanitize=unsigned-integer-overflow -fno-sanitize-recover=all`) of
-  each of the 40 modules runs the grid with 0 reports.
-- Native (`src/native.c`): 40 executables build through libtcc in
+  each of the 44 modules runs the grid with 0 reports.
+- Native (`src/native.c`): 44 executables build through libtcc in
   process, and a libtcc fault gives the `BUILD_TCC` row.
-- ES module (`src/esm.c`): 40 modules. `build/esmtool` checks the 40
+- ES module (`src/esm.c`): 44 modules. `build/esmtool` checks the 44
   modules and refuses the 13 bad rows of `test/esm/bad/`.
   `test/run-esm.mjs` runs each module on the grid.
 - The 4-way differential grid: `2001 cases x 4 targets, 0 mismatches`
@@ -156,8 +163,8 @@ They check:
   (the SHA-256 hash of each of 4 JSON outputs).
 - The E-4 check: `build/cirtool` gives 8 negative witness rows to
   `cir_check`, which refuses each (`cir unsat rows: 8 checked`).
-  `test/circuit-bad/` gives 16 refusals (11 refusal rows and 5 CLI
-  `USAGE` rows).
+  `test/circuit-bad/` gives 18 refusals (13 refusal rows, 2 of them
+  from S7, and 5 CLI `USAGE` rows).
 
 U5 mutation testing (`notary-lang-work/s6/u5-mutants.md`) tested 17
 one-site mutants. 14 mutants turned at least one gate row red (14 of 14
@@ -165,3 +172,48 @@ non-equivalent mutants killed, 0 survived). `M07`, `M07b` and `M07c` are
 equivalent: each removes one of the redundant `CIRCUIT_UNCONSTRAINED`
 refusal layers, and the two-site mutants `M07+M07b` and `M07+M07c` each
 turn a row red.
+
+The S7 FHE and MPC targets add `src/fhe.h`, `src/front/fhe.c`,
+`src/fhe.c`, `src/mpc.h`, `src/front/mpc.c`, `src/mpc.c`,
+`test/fhetool.c`, `test/mpctool.c` and `test/s7checktool.c`, and 35 core
+enumerators in `src/front/core.h` (Q-S7-1 to Q-S7-4). They check:
+- Check and eval: 4 examples (`examples/fhe.lang`, `examples/mpc.lang`,
+  `examples/fhe-graph.lang`, `examples/mpc-circuit.lang`), 10 check
+  refusals and 49 eval rows.
+- FHE (`examples/fhe-graph.lang`, 13 graphs): `langc build --fhe` writes
+  the `notary-fhe` v1 JSON after the E-5 check, and `build/fhetool`
+  prints `ok` for the 13 graphs and the 111 plain evals. `test/fhe-bad/`
+  gives 11 refusals (7 refusal rows and 4 CLI `USAGE` rows).
+  `build/fhetool` gives each of the 21 fixtures of `test/fhecheck/` its
+  expected line (3 `ok` rows and 18 refusals), with 4 `USAGE` rows
+  (`fhe bad rows: 25 checked`). The guest grid `test/fhe-grid/` has 38
+  cases with 0 mismatches.
+- MPC (`examples/mpc-circuit.lang`, 32 circuits: 16 BN254 and 16
+  Goldilocks): `langc build --mpc` writes the `notary-mpc` v1 JSON after
+  the E-6 check, and `build/mpctool` prints `ok` for the 32 circuits and
+  the 288 plain evals. `test/mpc-bad/` gives 19 refusals (15 refusal
+  rows and 4 CLI `USAGE` rows). `build/mpctool` gives each of the 44
+  fixtures of `test/mpccheck/` its expected line (7 `ok` rows and 37
+  refusals), with 4 `USAGE` rows (`mpc bad rows: 48 checked`). The guest
+  grid `test/mpc-grid/` has 39 cases x 2 fields with 0 mismatches.
+- The codebase database: the round-trip row of
+  `test/db/s7-roundtrip.lang` (`db rows: 22 checked`).
+- Deterministic output: `s7 bytes: 2 outputs pinned, 0 mismatches`.
+  `examples/fhe-graph.lang --fhe` has the SHA-256 hash
+  `e927a21c20af260ba71728fe651d7913f6577186bffc15d5ed022c5b89a4fe93`
+  (6573 bytes), and `examples/mpc-circuit.lang --mpc` has
+  `6e0f6fe5d42ec7e2d07813de41e68f82f9adbb2a855658f58649193101c58570`
+  (158033 bytes).
+- The E-5 and E-6 checks: `build/s7checktool` gives 44 negative rows (13
+  FHE and 31 MPC) to `fhe_check` and `mpc_check`, which refuse each
+  (`s7 check rows: 44 checked`).
+- The other targets refuse the S7 operations: 2 `REFUSE_LOWER` rows
+  (`test/ir/fhe.lang`, `test/ir/mpc.lang`) and 2 `CIRCUIT_LOWER` rows
+  (`test/circuit-bad/fhe.lang`, `test/circuit-bad/mpc.lang`).
+
+U5 mutation testing (`notary-lang-work/s7/u5-mutants.md`) tested 19
+one-site mutants (`E1` to `E4`, `F1` to `F7`, `P1` to `P8`). Each mutant
+turned at least one gate row red (19 of 19 killed, 0 survived). `P8`
+survived the first run; the fixtures
+`test/mpccheck/bad-check-fe-bn254-p.json` and
+`test/mpccheck/bad-check-fe-gl-p.json` now catch it.

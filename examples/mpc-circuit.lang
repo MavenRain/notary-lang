@@ -1,0 +1,308 @@
+-- S7 U4 guest MPC circuit entries (BN254 and Goldilocks twins) and closed grid
+-- definitions following the u4-design section 2 witness schedule.
+
+-- ==== 16 BN254 MPC circuit entries ====
+
+def bnOpen : MacKey BN254 2 -> Share BN254 2 -> Sum Abort (F BN254) :=
+  fun (k : MacKey BN254 2) (a : Share BN254 2) => mpcOpen BN254 2 k a
+
+def bnAdd : MacKey BN254 2 -> Share BN254 2 -> Share BN254 2 -> Sum Abort (F BN254) :=
+  fun (k : MacKey BN254 2) (a : Share BN254 2) (b : Share BN254 2) =>
+    mpcOpen BN254 2 k (mpcAdd BN254 2 a b)
+
+def bnSub : MacKey BN254 2 -> Share BN254 2 -> Share BN254 2 -> Sum Abort (F BN254) :=
+  fun (k : MacKey BN254 2) (a : Share BN254 2) (b : Share BN254 2) =>
+    mpcOpen BN254 2 k (mpcSub BN254 2 a b)
+
+def bnScale : MacKey BN254 2 -> Share BN254 2 -> Sum Abort (F BN254) :=
+  fun (k : MacKey BN254 2) (a : Share BN254 2) =>
+    mpcOpen BN254 2 k (mpcScale BN254 2 6 a)
+
+def bnMul : MacKey BN254 2 -> Triple BN254 2 -> Share BN254 2 -> Share BN254 2 -> Sum Abort (F BN254) :=
+  fun (k : MacKey BN254 2) (t : Triple BN254 2) (a : Share BN254 2) (b : Share BN254 2) =>
+    mpcOpen BN254 2 k (mpcMul BN254 2 k t a b)
+
+def bnMulChain : MacKey BN254 2 -> Triple BN254 2 -> Triple BN254 2 -> Share BN254 2 -> Share BN254 2 -> Share BN254 2 -> Sum Abort (F BN254) :=
+  fun (k : MacKey BN254 2) (t0 : Triple BN254 2) (t1 : Triple BN254 2) (a : Share BN254 2) (b : Share BN254 2) (c : Share BN254 2) =>
+    mpcOpen BN254 2 k (mpcMul BN254 2 k t1 (mpcMul BN254 2 k t0 a b) c)
+
+def bnN3Mul : MacKey BN254 3 -> Triple BN254 3 -> Share BN254 3 -> Share BN254 3 -> Sum Abort (F BN254) :=
+  fun (k : MacKey BN254 3) (t : Triple BN254 3) (a : Share BN254 3) (b : Share BN254 3) =>
+    mpcOpen BN254 3 k (mpcMul BN254 3 k t a b)
+
+def bnN8Mul : MacKey BN254 8 -> Triple BN254 8 -> Share BN254 8 -> Share BN254 8 -> Sum Abort (F BN254) :=
+  fun (k : MacKey BN254 8) (t : Triple BN254 8) (a : Share BN254 8) (b : Share BN254 8) =>
+    mpcOpen BN254 8 k (mpcMul BN254 8 k t a b)
+
+def bnCorrupt : MacKey BN254 2 -> Share BN254 2 -> Sum Abort (F BN254) :=
+  fun (k : MacKey BN254 2) (a : Share BN254 2) =>
+    mpcOpen BN254 2 k (mpcCorrupt BN254 2 a)
+
+def bnCorruptMul : MacKey BN254 2 -> Triple BN254 2 -> Share BN254 2 -> Share BN254 2 -> Sum Abort (F BN254) :=
+  fun (k : MacKey BN254 2) (t : Triple BN254 2) (a : Share BN254 2) (b : Share BN254 2) =>
+    mpcOpen BN254 2 k (mpcMul BN254 2 k t (mpcCorrupt BN254 2 a) b)
+
+def bnScaleZeroCorrupt : MacKey BN254 2 -> Share BN254 2 -> Sum Abort (F BN254) :=
+  fun (k : MacKey BN254 2) (a : Share BN254 2) =>
+    mpcOpen BN254 2 k (mpcScale BN254 2 (fZero BN254) (mpcCorrupt BN254 2 a))
+
+def bnDagShare : MacKey BN254 2 -> Triple BN254 2 -> Share BN254 2 -> Share BN254 2 -> Sum Abort (F BN254) :=
+  fun (k : MacKey BN254 2) (t : Triple BN254 2) (a : Share BN254 2) (b : Share BN254 2) =>
+    mpcOpen BN254 2 k ((fun (p : Share BN254 2) => mpcAdd BN254 2 p p) (mpcMul BN254 2 k t a b))
+
+def bnSelect : MacKey BN254 2 -> Share BN254 2 -> Share BN254 2 -> Bool -> Sum Abort (F BN254) :=
+  fun (k : MacKey BN254 2) (a : Share BN254 2) (b : Share BN254 2) (sel : Bool) =>
+    mpcOpen BN254 2 k (boolIf sel a b)
+
+def bnSelectCorrupt : MacKey BN254 2 -> Share BN254 2 -> Share BN254 2 -> Bool -> Sum Abort (F BN254) :=
+  fun (k : MacKey BN254 2) (a : Share BN254 2) (b : Share BN254 2) (sel : Bool) =>
+    mpcOpen BN254 2 k (boolIf sel (mpcCorrupt BN254 2 a) b)
+
+def bnBool2 : MacKey BN254 2 -> Share BN254 2 -> Share BN254 2 -> Bool -> Bool -> Sum Abort (F BN254) :=
+  fun (k : MacKey BN254 2) (a : Share BN254 2) (b : Share BN254 2) (b0 : Bool) (b1 : Bool) =>
+    mpcOpen BN254 2 k
+      (boolIf
+        (boolIf (boolXor b0 false) (boolAnd b0 (boolNot b1)) (boolOr (boolXor b0 b1) (boolEq b1 true)))
+        a b)
+
+def bnWide5 : MacKey BN254 2 -> Share BN254 2 -> Share BN254 2 -> Bool -> Bool -> Bool -> Bool -> Bool -> Sum Abort (F BN254) :=
+  fun (k : MacKey BN254 2) (a : Share BN254 2) (b : Share BN254 2) (b0 : Bool) (b1 : Bool) (b2 : Bool) (b3 : Bool) (b4 : Bool) =>
+    mpcOpen BN254 2 k
+      (boolIf (boolXor (boolXor b0 b1) (boolXor (boolAnd b2 b3) b4)) a b)
+
+-- ==== 16 Goldilocks MPC circuit twins ====
+
+def glOpen : MacKey Goldilocks 2 -> Share Goldilocks 2 -> Sum Abort (F Goldilocks) :=
+  fun (k : MacKey Goldilocks 2) (a : Share Goldilocks 2) => mpcOpen Goldilocks 2 k a
+
+def glAdd : MacKey Goldilocks 2 -> Share Goldilocks 2 -> Share Goldilocks 2 -> Sum Abort (F Goldilocks) :=
+  fun (k : MacKey Goldilocks 2) (a : Share Goldilocks 2) (b : Share Goldilocks 2) =>
+    mpcOpen Goldilocks 2 k (mpcAdd Goldilocks 2 a b)
+
+def glSub : MacKey Goldilocks 2 -> Share Goldilocks 2 -> Share Goldilocks 2 -> Sum Abort (F Goldilocks) :=
+  fun (k : MacKey Goldilocks 2) (a : Share Goldilocks 2) (b : Share Goldilocks 2) =>
+    mpcOpen Goldilocks 2 k (mpcSub Goldilocks 2 a b)
+
+def glScale : MacKey Goldilocks 2 -> Share Goldilocks 2 -> Sum Abort (F Goldilocks) :=
+  fun (k : MacKey Goldilocks 2) (a : Share Goldilocks 2) =>
+    mpcOpen Goldilocks 2 k (mpcScale Goldilocks 2 6 a)
+
+def glMul : MacKey Goldilocks 2 -> Triple Goldilocks 2 -> Share Goldilocks 2 -> Share Goldilocks 2 -> Sum Abort (F Goldilocks) :=
+  fun (k : MacKey Goldilocks 2) (t : Triple Goldilocks 2) (a : Share Goldilocks 2) (b : Share Goldilocks 2) =>
+    mpcOpen Goldilocks 2 k (mpcMul Goldilocks 2 k t a b)
+
+def glMulChain : MacKey Goldilocks 2 -> Triple Goldilocks 2 -> Triple Goldilocks 2 -> Share Goldilocks 2 -> Share Goldilocks 2 -> Share Goldilocks 2 -> Sum Abort (F Goldilocks) :=
+  fun (k : MacKey Goldilocks 2) (t0 : Triple Goldilocks 2) (t1 : Triple Goldilocks 2) (a : Share Goldilocks 2) (b : Share Goldilocks 2) (c : Share Goldilocks 2) =>
+    mpcOpen Goldilocks 2 k (mpcMul Goldilocks 2 k t1 (mpcMul Goldilocks 2 k t0 a b) c)
+
+def glN3Mul : MacKey Goldilocks 3 -> Triple Goldilocks 3 -> Share Goldilocks 3 -> Share Goldilocks 3 -> Sum Abort (F Goldilocks) :=
+  fun (k : MacKey Goldilocks 3) (t : Triple Goldilocks 3) (a : Share Goldilocks 3) (b : Share Goldilocks 3) =>
+    mpcOpen Goldilocks 3 k (mpcMul Goldilocks 3 k t a b)
+
+def glN8Mul : MacKey Goldilocks 8 -> Triple Goldilocks 8 -> Share Goldilocks 8 -> Share Goldilocks 8 -> Sum Abort (F Goldilocks) :=
+  fun (k : MacKey Goldilocks 8) (t : Triple Goldilocks 8) (a : Share Goldilocks 8) (b : Share Goldilocks 8) =>
+    mpcOpen Goldilocks 8 k (mpcMul Goldilocks 8 k t a b)
+
+def glCorrupt : MacKey Goldilocks 2 -> Share Goldilocks 2 -> Sum Abort (F Goldilocks) :=
+  fun (k : MacKey Goldilocks 2) (a : Share Goldilocks 2) =>
+    mpcOpen Goldilocks 2 k (mpcCorrupt Goldilocks 2 a)
+
+def glCorruptMul : MacKey Goldilocks 2 -> Triple Goldilocks 2 -> Share Goldilocks 2 -> Share Goldilocks 2 -> Sum Abort (F Goldilocks) :=
+  fun (k : MacKey Goldilocks 2) (t : Triple Goldilocks 2) (a : Share Goldilocks 2) (b : Share Goldilocks 2) =>
+    mpcOpen Goldilocks 2 k (mpcMul Goldilocks 2 k t (mpcCorrupt Goldilocks 2 a) b)
+
+def glScaleZeroCorrupt : MacKey Goldilocks 2 -> Share Goldilocks 2 -> Sum Abort (F Goldilocks) :=
+  fun (k : MacKey Goldilocks 2) (a : Share Goldilocks 2) =>
+    mpcOpen Goldilocks 2 k (mpcScale Goldilocks 2 (fZero Goldilocks) (mpcCorrupt Goldilocks 2 a))
+
+def glDagShare : MacKey Goldilocks 2 -> Triple Goldilocks 2 -> Share Goldilocks 2 -> Share Goldilocks 2 -> Sum Abort (F Goldilocks) :=
+  fun (k : MacKey Goldilocks 2) (t : Triple Goldilocks 2) (a : Share Goldilocks 2) (b : Share Goldilocks 2) =>
+    mpcOpen Goldilocks 2 k ((fun (p : Share Goldilocks 2) => mpcAdd Goldilocks 2 p p) (mpcMul Goldilocks 2 k t a b))
+
+def glSelect : MacKey Goldilocks 2 -> Share Goldilocks 2 -> Share Goldilocks 2 -> Bool -> Sum Abort (F Goldilocks) :=
+  fun (k : MacKey Goldilocks 2) (a : Share Goldilocks 2) (b : Share Goldilocks 2) (sel : Bool) =>
+    mpcOpen Goldilocks 2 k (boolIf sel a b)
+
+def glSelectCorrupt : MacKey Goldilocks 2 -> Share Goldilocks 2 -> Share Goldilocks 2 -> Bool -> Sum Abort (F Goldilocks) :=
+  fun (k : MacKey Goldilocks 2) (a : Share Goldilocks 2) (b : Share Goldilocks 2) (sel : Bool) =>
+    mpcOpen Goldilocks 2 k (boolIf sel (mpcCorrupt Goldilocks 2 a) b)
+
+def glBool2 : MacKey Goldilocks 2 -> Share Goldilocks 2 -> Share Goldilocks 2 -> Bool -> Bool -> Sum Abort (F Goldilocks) :=
+  fun (k : MacKey Goldilocks 2) (a : Share Goldilocks 2) (b : Share Goldilocks 2) (b0 : Bool) (b1 : Bool) =>
+    mpcOpen Goldilocks 2 k
+      (boolIf
+        (boolIf (boolXor b0 false) (boolAnd b0 (boolNot b1)) (boolOr (boolXor b0 b1) (boolEq b1 true)))
+        a b)
+
+def glWide5 : MacKey Goldilocks 2 -> Share Goldilocks 2 -> Share Goldilocks 2 -> Bool -> Bool -> Bool -> Bool -> Bool -> Sum Abort (F Goldilocks) :=
+  fun (k : MacKey Goldilocks 2) (a : Share Goldilocks 2) (b : Share Goldilocks 2) (b0 : Bool) (b1 : Bool) (b2 : Bool) (b3 : Bool) (b4 : Bool) =>
+    mpcOpen Goldilocks 2 k
+      (boolIf (boolXor (boolXor b0 b1) (boolXor (boolAnd b2 b3) b4)) a b)
+
+-- ==== Witness schedule dealer values (r = 0..3) for BN254 ====
+
+def bK2r0 : MacKey BN254 2 := mpcMacKey BN254 2 1000
+def bK2r1 : MacKey BN254 2 := mpcMacKey BN254 2 1001
+def bK2r2 : MacKey BN254 2 := mpcMacKey BN254 2 1002
+def bK2r3 : MacKey BN254 2 := mpcMacKey BN254 2 1003
+
+def bT2r0j0 : Triple BN254 2 := mpcTriple BN254 2 bK2r0 2000
+def bT2r0j1 : Triple BN254 2 := mpcTriple BN254 2 bK2r0 2001
+def bT2r1j0 : Triple BN254 2 := mpcTriple BN254 2 bK2r1 2100
+def bT2r1j1 : Triple BN254 2 := mpcTriple BN254 2 bK2r1 2101
+def bT2r2j0 : Triple BN254 2 := mpcTriple BN254 2 bK2r2 2200
+
+def bS2r0j0 : Share BN254 2 := mpcShare BN254 2 bK2r0 3000 3
+def bS2r0j1 : Share BN254 2 := mpcShare BN254 2 bK2r0 3001 8
+def bS2r0j2 : Share BN254 2 := mpcShare BN254 2 bK2r0 3002 13
+def bS2r1j0 : Share BN254 2 := mpcShare BN254 2 bK2r1 3100 10
+def bS2r1j1 : Share BN254 2 := mpcShare BN254 2 bK2r1 3101 15
+def bS2r1j2 : Share BN254 2 := mpcShare BN254 2 bK2r1 3102 20
+def bS2r2j0 : Share BN254 2 := mpcShare BN254 2 bK2r2 3200 17
+def bS2r2j1 : Share BN254 2 := mpcShare BN254 2 bK2r2 3201 22
+def bS2r3j0 : Share BN254 2 := mpcShare BN254 2 bK2r3 3300 24
+def bS2r3j1 : Share BN254 2 := mpcShare BN254 2 bK2r3 3301 29
+
+def bK3r0 : MacKey BN254 3 := mpcMacKey BN254 3 1000
+def bK3r1 : MacKey BN254 3 := mpcMacKey BN254 3 1001
+def bT3r0j0 : Triple BN254 3 := mpcTriple BN254 3 bK3r0 2000
+def bT3r1j0 : Triple BN254 3 := mpcTriple BN254 3 bK3r1 2100
+def bS3r0j0 : Share BN254 3 := mpcShare BN254 3 bK3r0 3000 3
+def bS3r0j1 : Share BN254 3 := mpcShare BN254 3 bK3r0 3001 8
+def bS3r1j0 : Share BN254 3 := mpcShare BN254 3 bK3r1 3100 10
+def bS3r1j1 : Share BN254 3 := mpcShare BN254 3 bK3r1 3101 15
+
+def bK8r0 : MacKey BN254 8 := mpcMacKey BN254 8 1000
+def bK8r1 : MacKey BN254 8 := mpcMacKey BN254 8 1001
+def bT8r0j0 : Triple BN254 8 := mpcTriple BN254 8 bK8r0 2000
+def bT8r1j0 : Triple BN254 8 := mpcTriple BN254 8 bK8r1 2100
+def bS8r0j0 : Share BN254 8 := mpcShare BN254 8 bK8r0 3000 3
+def bS8r0j1 : Share BN254 8 := mpcShare BN254 8 bK8r0 3001 8
+def bS8r1j0 : Share BN254 8 := mpcShare BN254 8 bK8r1 3100 10
+def bS8r1j1 : Share BN254 8 := mpcShare BN254 8 bK8r1 3101 15
+
+-- ==== Witness schedule dealer values (r = 0..3) for Goldilocks ====
+
+def gK2r0 : MacKey Goldilocks 2 := mpcMacKey Goldilocks 2 1000
+def gK2r1 : MacKey Goldilocks 2 := mpcMacKey Goldilocks 2 1001
+def gK2r2 : MacKey Goldilocks 2 := mpcMacKey Goldilocks 2 1002
+def gK2r3 : MacKey Goldilocks 2 := mpcMacKey Goldilocks 2 1003
+
+def gT2r0j0 : Triple Goldilocks 2 := mpcTriple Goldilocks 2 gK2r0 2000
+def gT2r0j1 : Triple Goldilocks 2 := mpcTriple Goldilocks 2 gK2r0 2001
+def gT2r1j0 : Triple Goldilocks 2 := mpcTriple Goldilocks 2 gK2r1 2100
+def gT2r1j1 : Triple Goldilocks 2 := mpcTriple Goldilocks 2 gK2r1 2101
+def gT2r2j0 : Triple Goldilocks 2 := mpcTriple Goldilocks 2 gK2r2 2200
+
+def gS2r0j0 : Share Goldilocks 2 := mpcShare Goldilocks 2 gK2r0 3000 3
+def gS2r0j1 : Share Goldilocks 2 := mpcShare Goldilocks 2 gK2r0 3001 8
+def gS2r0j2 : Share Goldilocks 2 := mpcShare Goldilocks 2 gK2r0 3002 13
+def gS2r1j0 : Share Goldilocks 2 := mpcShare Goldilocks 2 gK2r1 3100 10
+def gS2r1j1 : Share Goldilocks 2 := mpcShare Goldilocks 2 gK2r1 3101 15
+def gS2r1j2 : Share Goldilocks 2 := mpcShare Goldilocks 2 gK2r1 3102 20
+def gS2r2j0 : Share Goldilocks 2 := mpcShare Goldilocks 2 gK2r2 3200 17
+def gS2r2j1 : Share Goldilocks 2 := mpcShare Goldilocks 2 gK2r2 3201 22
+def gS2r3j0 : Share Goldilocks 2 := mpcShare Goldilocks 2 gK2r3 3300 24
+def gS2r3j1 : Share Goldilocks 2 := mpcShare Goldilocks 2 gK2r3 3301 29
+
+def gK3r0 : MacKey Goldilocks 3 := mpcMacKey Goldilocks 3 1000
+def gK3r1 : MacKey Goldilocks 3 := mpcMacKey Goldilocks 3 1001
+def gT3r0j0 : Triple Goldilocks 3 := mpcTriple Goldilocks 3 gK3r0 2000
+def gT3r1j0 : Triple Goldilocks 3 := mpcTriple Goldilocks 3 gK3r1 2100
+def gS3r0j0 : Share Goldilocks 3 := mpcShare Goldilocks 3 gK3r0 3000 3
+def gS3r0j1 : Share Goldilocks 3 := mpcShare Goldilocks 3 gK3r0 3001 8
+def gS3r1j0 : Share Goldilocks 3 := mpcShare Goldilocks 3 gK3r1 3100 10
+def gS3r1j1 : Share Goldilocks 3 := mpcShare Goldilocks 3 gK3r1 3101 15
+
+def gK8r0 : MacKey Goldilocks 8 := mpcMacKey Goldilocks 8 1000
+def gK8r1 : MacKey Goldilocks 8 := mpcMacKey Goldilocks 8 1001
+def gT8r0j0 : Triple Goldilocks 8 := mpcTriple Goldilocks 8 gK8r0 2000
+def gT8r1j0 : Triple Goldilocks 8 := mpcTriple Goldilocks 8 gK8r1 2100
+def gS8r0j0 : Share Goldilocks 8 := mpcShare Goldilocks 8 gK8r0 3000 3
+def gS8r0j1 : Share Goldilocks 8 := mpcShare Goldilocks 8 gK8r0 3001 8
+def gS8r1j0 : Share Goldilocks 8 := mpcShare Goldilocks 8 gK8r1 3100 10
+def gS8r1j1 : Share Goldilocks 8 := mpcShare Goldilocks 8 gK8r1 3101 15
+
+-- ==== 39 closed grid definitions for BN254 ====
+
+def bnOpen_r0 : Sum Abort (F BN254) := bnOpen bK2r0 bS2r0j0
+def bnOpen_r1 : Sum Abort (F BN254) := bnOpen bK2r1 bS2r1j0
+def bnAdd_r0 : Sum Abort (F BN254) := bnAdd bK2r0 bS2r0j0 bS2r0j1
+def bnAdd_r2 : Sum Abort (F BN254) := bnAdd bK2r2 bS2r2j0 bS2r2j1
+def bnSub_r0 : Sum Abort (F BN254) := bnSub bK2r0 bS2r0j0 bS2r0j1
+def bnSub_r3 : Sum Abort (F BN254) := bnSub bK2r3 bS2r3j0 bS2r3j1
+def bnScale_r0 : Sum Abort (F BN254) := bnScale bK2r0 bS2r0j0
+def bnScale_r1 : Sum Abort (F BN254) := bnScale bK2r1 bS2r1j0
+def bnMul_r0 : Sum Abort (F BN254) := bnMul bK2r0 bT2r0j0 bS2r0j0 bS2r0j1
+def bnMul_r1 : Sum Abort (F BN254) := bnMul bK2r1 bT2r1j0 bS2r1j0 bS2r1j1
+def bnMul_r2 : Sum Abort (F BN254) := bnMul bK2r2 bT2r2j0 bS2r2j0 bS2r2j1
+def bnMulChain_r0 : Sum Abort (F BN254) := bnMulChain bK2r0 bT2r0j0 bT2r0j1 bS2r0j0 bS2r0j1 bS2r0j2
+def bnMulChain_r1 : Sum Abort (F BN254) := bnMulChain bK2r1 bT2r1j0 bT2r1j1 bS2r1j0 bS2r1j1 bS2r1j2
+def bnN3Mul_r0 : Sum Abort (F BN254) := bnN3Mul bK3r0 bT3r0j0 bS3r0j0 bS3r0j1
+def bnN3Mul_r1 : Sum Abort (F BN254) := bnN3Mul bK3r1 bT3r1j0 bS3r1j0 bS3r1j1
+def bnN8Mul_r0 : Sum Abort (F BN254) := bnN8Mul bK8r0 bT8r0j0 bS8r0j0 bS8r0j1
+def bnN8Mul_r1 : Sum Abort (F BN254) := bnN8Mul bK8r1 bT8r1j0 bS8r1j0 bS8r1j1
+def bnCorrupt_r0 : Sum Abort (F BN254) := bnCorrupt bK2r0 bS2r0j0
+def bnCorrupt_r1 : Sum Abort (F BN254) := bnCorrupt bK2r1 bS2r1j0
+def bnCorruptMul_r0 : Sum Abort (F BN254) := bnCorruptMul bK2r0 bT2r0j0 bS2r0j0 bS2r0j1
+def bnCorruptMul_r1 : Sum Abort (F BN254) := bnCorruptMul bK2r1 bT2r1j0 bS2r1j0 bS2r1j1
+def bnScaleZeroCorrupt_r0 : Sum Abort (F BN254) := bnScaleZeroCorrupt bK2r0 bS2r0j0
+def bnScaleZeroCorrupt_r1 : Sum Abort (F BN254) := bnScaleZeroCorrupt bK2r1 bS2r1j0
+def bnDagShare_r0 : Sum Abort (F BN254) := bnDagShare bK2r0 bT2r0j0 bS2r0j0 bS2r0j1
+def bnDagShare_r1 : Sum Abort (F BN254) := bnDagShare bK2r1 bT2r1j0 bS2r1j0 bS2r1j1
+def bnSelect_r0 : Sum Abort (F BN254) := bnSelect bK2r0 bS2r0j0 bS2r0j1 false
+def bnSelect_r1 : Sum Abort (F BN254) := bnSelect bK2r1 bS2r1j0 bS2r1j1 true
+def bnSelect_r2 : Sum Abort (F BN254) := bnSelect bK2r2 bS2r2j0 bS2r2j1 false
+def bnSelect_r3 : Sum Abort (F BN254) := bnSelect bK2r3 bS2r3j0 bS2r3j1 true
+def bnSelectCorrupt_r0 : Sum Abort (F BN254) := bnSelectCorrupt bK2r0 bS2r0j0 bS2r0j1 false
+def bnSelectCorrupt_r1 : Sum Abort (F BN254) := bnSelectCorrupt bK2r1 bS2r1j0 bS2r1j1 true
+def bnSelectCorrupt_r2 : Sum Abort (F BN254) := bnSelectCorrupt bK2r2 bS2r2j0 bS2r2j1 false
+def bnSelectCorrupt_r3 : Sum Abort (F BN254) := bnSelectCorrupt bK2r3 bS2r3j0 bS2r3j1 true
+def bnBool2_r0 : Sum Abort (F BN254) := bnBool2 bK2r0 bS2r0j0 bS2r0j1 false false
+def bnBool2_r1 : Sum Abort (F BN254) := bnBool2 bK2r1 bS2r1j0 bS2r1j1 true false
+def bnBool2_r2 : Sum Abort (F BN254) := bnBool2 bK2r2 bS2r2j0 bS2r2j1 false true
+def bnBool2_r3 : Sum Abort (F BN254) := bnBool2 bK2r3 bS2r3j0 bS2r3j1 true true
+def bnWide5_r0 : Sum Abort (F BN254) := bnWide5 bK2r0 bS2r0j0 bS2r0j1 true false false true true
+def bnWide5_r1 : Sum Abort (F BN254) := bnWide5 bK2r1 bS2r1j0 bS2r1j1 false false true true true
+
+-- ==== 39 closed grid definitions for Goldilocks ====
+
+def glOpen_r0 : Sum Abort (F Goldilocks) := glOpen gK2r0 gS2r0j0
+def glOpen_r1 : Sum Abort (F Goldilocks) := glOpen gK2r1 gS2r1j0
+def glAdd_r0 : Sum Abort (F Goldilocks) := glAdd gK2r0 gS2r0j0 gS2r0j1
+def glAdd_r2 : Sum Abort (F Goldilocks) := glAdd gK2r2 gS2r2j0 gS2r2j1
+def glSub_r0 : Sum Abort (F Goldilocks) := glSub gK2r0 gS2r0j0 gS2r0j1
+def glSub_r3 : Sum Abort (F Goldilocks) := glSub gK2r3 gS2r3j0 gS2r3j1
+def glScale_r0 : Sum Abort (F Goldilocks) := glScale gK2r0 gS2r0j0
+def glScale_r1 : Sum Abort (F Goldilocks) := glScale gK2r1 gS2r1j0
+def glMul_r0 : Sum Abort (F Goldilocks) := glMul gK2r0 gT2r0j0 gS2r0j0 gS2r0j1
+def glMul_r1 : Sum Abort (F Goldilocks) := glMul gK2r1 gT2r1j0 gS2r1j0 gS2r1j1
+def glMul_r2 : Sum Abort (F Goldilocks) := glMul gK2r2 gT2r2j0 gS2r2j0 gS2r2j1
+def glMulChain_r0 : Sum Abort (F Goldilocks) := glMulChain gK2r0 gT2r0j0 gT2r0j1 gS2r0j0 gS2r0j1 gS2r0j2
+def glMulChain_r1 : Sum Abort (F Goldilocks) := glMulChain gK2r1 gT2r1j0 gT2r1j1 gS2r1j0 gS2r1j1 gS2r1j2
+def glN3Mul_r0 : Sum Abort (F Goldilocks) := glN3Mul gK3r0 gT3r0j0 gS3r0j0 gS3r0j1
+def glN3Mul_r1 : Sum Abort (F Goldilocks) := glN3Mul gK3r1 gT3r1j0 gS3r1j0 gS3r1j1
+def glN8Mul_r0 : Sum Abort (F Goldilocks) := glN8Mul gK8r0 gT8r0j0 gS8r0j0 gS8r0j1
+def glN8Mul_r1 : Sum Abort (F Goldilocks) := glN8Mul gK8r1 gT8r1j0 gS8r1j0 gS8r1j1
+def glCorrupt_r0 : Sum Abort (F Goldilocks) := glCorrupt gK2r0 gS2r0j0
+def glCorrupt_r1 : Sum Abort (F Goldilocks) := glCorrupt gK2r1 gS2r1j0
+def glCorruptMul_r0 : Sum Abort (F Goldilocks) := glCorruptMul gK2r0 gT2r0j0 gS2r0j0 gS2r0j1
+def glCorruptMul_r1 : Sum Abort (F Goldilocks) := glCorruptMul gK2r1 gT2r1j0 gS2r1j0 gS2r1j1
+def glScaleZeroCorrupt_r0 : Sum Abort (F Goldilocks) := glScaleZeroCorrupt gK2r0 gS2r0j0
+def glScaleZeroCorrupt_r1 : Sum Abort (F Goldilocks) := glScaleZeroCorrupt gK2r1 gS2r1j0
+def glDagShare_r0 : Sum Abort (F Goldilocks) := glDagShare gK2r0 gT2r0j0 gS2r0j0 gS2r0j1
+def glDagShare_r1 : Sum Abort (F Goldilocks) := glDagShare gK2r1 gT2r1j0 gS2r1j0 gS2r1j1
+def glSelect_r0 : Sum Abort (F Goldilocks) := glSelect gK2r0 gS2r0j0 gS2r0j1 false
+def glSelect_r1 : Sum Abort (F Goldilocks) := glSelect gK2r1 gS2r1j0 gS2r1j1 true
+def glSelect_r2 : Sum Abort (F Goldilocks) := glSelect gK2r2 gS2r2j0 gS2r2j1 false
+def glSelect_r3 : Sum Abort (F Goldilocks) := glSelect gK2r3 gS2r3j0 gS2r3j1 true
+def glSelectCorrupt_r0 : Sum Abort (F Goldilocks) := glSelectCorrupt gK2r0 gS2r0j0 gS2r0j1 false
+def glSelectCorrupt_r1 : Sum Abort (F Goldilocks) := glSelectCorrupt gK2r1 gS2r1j0 gS2r1j1 true
+def glSelectCorrupt_r2 : Sum Abort (F Goldilocks) := glSelectCorrupt gK2r2 gS2r2j0 gS2r2j1 false
+def glSelectCorrupt_r3 : Sum Abort (F Goldilocks) := glSelectCorrupt gK2r3 gS2r3j0 gS2r3j1 true
+def glBool2_r0 : Sum Abort (F Goldilocks) := glBool2 gK2r0 gS2r0j0 gS2r0j1 false false
+def glBool2_r1 : Sum Abort (F Goldilocks) := glBool2 gK2r1 gS2r1j0 gS2r1j1 true false
+def glBool2_r2 : Sum Abort (F Goldilocks) := glBool2 gK2r2 gS2r2j0 gS2r2j1 false true
+def glBool2_r3 : Sum Abort (F Goldilocks) := glBool2 gK2r3 gS2r3j0 gS2r3j1 true true
+def glWide5_r0 : Sum Abort (F Goldilocks) := glWide5 gK2r0 gS2r0j0 gS2r0j1 true false false true true
+def glWide5_r1 : Sum Abort (F Goldilocks) := glWide5 gK2r1 gS2r1j0 gS2r1j1 false false true true true

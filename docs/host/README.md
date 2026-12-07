@@ -9,8 +9,8 @@ evaluator, the lowering to a first-order IR and the 4 target writers.
 
 ## Files
 
-These files make the language, its 4 run targets and its 2 circuit
-targets:
+These files make the language, its 4 run targets, its 2 circuit
+targets and its FHE and MPC targets:
 
 - the front end: `src/front/`, `src/ir.h`, `src/target.h` and
   `src/main.c`
@@ -41,6 +41,16 @@ targets:
 - the S6 circuit tools and fixtures: `test/sattool.c` with
   `test/satcheck/` and `test/aircheck/`, `test/cirtool.c`,
   `test/circuit-bad/` and `test/circuit-grid/`
+- the S7 FHE files: the op graph `src/fhe.h`, the lowering and the E-5
+  check `src/front/fhe.c`, the printer `src/fhe.c`, and the examples
+  `examples/fhe.lang` and `examples/fhe-graph.lang`
+- the S7 MPC files: the circuit `src/mpc.h`, the lowering and the E-6
+  check `src/front/mpc.c`, the printer `src/mpc.c`, and the examples
+  `examples/mpc.lang` and `examples/mpc-circuit.lang`
+- the S7 tools and fixtures: `test/fhetool.c` with `test/fhecheck/`,
+  `test/mpctool.c` with `test/mpccheck/`, `test/s7checktool.c`,
+  `test/fhe-bad/`, `test/mpc-bad/`, `test/fhe-grid/`, `test/mpc-grid/`
+  and `test/db/s7-roundtrip.lang`
 - the differential files: `test/grid.awk`, `test/run-wasm.mjs` and
   `test/run-esm.mjs`. They run in the gate (see "Gate").
 - the build and gate files: `Makefile`, `test/gate.sh` and `PIN`
@@ -61,9 +71,10 @@ make check-clang
 `build/domain.c`. Then it builds `build/probe/sqlite3-cc.o` with `$(CC)`
 and links `build/langc` with `$(CC)` against `build/probe/sqlite3-cc.o`
 and `$(TCC_HOME)/lib/libtcc.a` (with `-DTCC_LIB_DIR` in `TCC_FLAGS`,
-because `libtcc.a` is Mach-O and a TinyCC link fails). The 9 tools
+because `libtcc.a` is Mach-O and a TinyCC link fails). The 12 tools
 `fronttool`, `pathtool`, `notraptool`, `ubtool`, `esmtool`, `dbtool`,
-`sattool`, `cirtool` and `sqlite-probe` stay on `$(TCC)`. The domain is part of the executable.
+`sattool`, `cirtool`, `fhetool`, `mpctool`, `s7checktool` and
+`sqlite-probe` stay on `$(TCC)`. The domain is part of the executable.
 `check-clang` compiles the same sources with
 `cc -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only`.
 `check` does both steps, then runs `test/gate.sh`.
@@ -104,7 +115,7 @@ build/langc check PROG
 build/langc eval PROG NAME [ARGS...]
 build/langc ir PROG
 build/langc abi PROG
-build/langc build PROG {-o OUT [--runtime] | --c99 OUT | --esm OUT | --native OUT | --plonkish OUT | --air OUT}
+build/langc build PROG {-o OUT [--runtime] | --c99 OUT | --esm OUT | --native OUT | --plonkish OUT | --air OUT | --fhe OUT | --mpc OUT}
 build/langc [--db PATH] add PROG
 build/langc [--db PATH] export DIR
 build/langc [--db PATH] rename OLD NEW
@@ -123,11 +134,19 @@ PATH`, default `notary.db` in the current directory). The README section
 - `build` writes one target per call: a Wasm module (`-o OUT`), a C99
   source file (`--c99 OUT`), a native executable (`--native OUT`), an
   ES module (`--esm OUT`), a PLONKish circuit (`--plonkish OUT`, BN254
-  relations only) or an AIR (`--air OUT`, Goldilocks relations only). A
+  relations only), an AIR (`--air OUT`, Goldilocks relations only), an
+  FHE op graph (`--fhe OUT`) or an MPC circuit (`--mpc OUT`). A
   circuit target writes one JSON file with the circuit and the witness
   of each `zkProve` definition, after the E-4 check (`SPEC.md` section
   7). A refusal has one of the codes `CIRCUIT_ENTRY`, `CIRCUIT_FIELD`,
-  `CIRCUIT_LOWER`, `CIRCUIT_UNCONSTRAINED` and `CIRCUIT_UNSAT`. On Wasm, `--runtime` gives the same bytes.
+  `CIRCUIT_LOWER`, `CIRCUIT_UNCONSTRAINED` and `CIRCUIT_UNSAT`. `--fhe`
+  writes one JSON file with the op graph and the witness rows of each
+  function to `Ct`, after the E-5 check. An `--fhe` refusal has one of
+  the codes `FHE_ENTRY`, `FHE_LOWER`, `FHE_NOISE` and `FHE_CHECK`.
+  `--mpc` writes one JSON file with the circuit and the witness rows of
+  each function to `Sum Abort (F p)`, after the E-6 check. An `--mpc`
+  refusal has one of the codes `MPC_ENTRY`, `MPC_LOWER`, `MPC_PARTIES`
+  and `MPC_CHECK`. On Wasm, `--runtime` gives the same bytes.
   Passing two targets or an unknown flag gives a usage error (exit 2).
 
 The exit status is 0 for success, 1 for a refused program and 2 for a
@@ -256,33 +275,33 @@ how to replace the sample domain.
 
 | Line | What the gate does |
 |---|---|
-| `examples: 37 checked, 0 failed` | `langc check` accepts each `examples/*.lang` file (including `words.lang`, `field.lang`, `record.lang` and `zk.lang`) |
+| `examples: 41 checked, 0 failed` | `langc check` accepts each `examples/*.lang` file (including `words.lang`, `field.lang`, `record.lang` and `zk.lang`) |
 | `parse refusals: 21 checked` | each `test/parse` file fails with the code in `test/parse/expect.txt`; one file has 1100 nested parentheses, and four S4 files test bad `0x...` hex literals |
-| `check refusals: 207 checked` | each `test/check` file fails with the code in `test/check/expect.txt`; the `PATH_END` message shows both normal forms |
+| `check refusals: 217 checked` | each `test/check` file fails with the code in `test/check/expect.txt`; the `PATH_END` message shows both normal forms |
 | `kit-only refusals: 10 checked` | each `REFUSE_KIT` row refuses a kit item in guest mode only: `langc --kit check` accepts the file |
 | `time hint: 1 checked` | a `REFUSE_TIME` refusal names the op-count form (`len r`, an `OpPos`) |
-| `evals: 193 checked` | `langc eval` gives each result in `test/eval/expect.txt` (including the S4 Words, Field, RFC 9162 Record, Poseidon2 Record and ZK rows) |
+| `evals: 242 checked` | `langc eval` gives each result in `test/eval/expect.txt` (including the S4 Words, Field, RFC 9162 Record, Poseidon2 Record and ZK rows, and the 49 S7 FHE and MPC rows) |
 | `builds: 1 checked` | `langc --kit build examples/functions.lang -o OUT` writes a module that `wasm-validate` accepts |
-| `ir: 37 lowered` | `langc ir` lowers each `examples/*.lang` file (with its flag from `examples/kit.txt`) and gives one `func` line for each `abi` line; `examples/functions.lang` keeps at least one entry |
-| `ir refusals: 6 checked` | `langc --kit ir` refuses `test/ir/closure.lang`, `kmap.lang`, `tree.lang`, `spine.lang`, `lazy.lang` and `hop.lang`, each with its code |
+| `ir: 41 lowered` | `langc ir` lowers each `examples/*.lang` file (with its flag from `examples/kit.txt`) and gives one `func` line for each `abi` line; `examples/functions.lang` keeps at least one entry |
+| `ir refusals: 8 checked` | `langc --kit ir` refuses `test/ir/closure.lang`, `kmap.lang`, `tree.lang`, `spine.lang`, `lazy.lang`, `hop.lang`, `fhe.lang` and `mpc.lang`, each with its code |
 | `ir lowerings: 2 lowered` | the `langc --kit ir` text of `test/ir/natops.lang` and `test/ir/block.lang` is `test/ir/natops.ir` and `test/ir/block.ir` |
 | `notrap modules: 4 checked` | `langc build` writes the modules of `test/ir/natops.lang`, `test/ir/block.lang` and `examples/state-no-history.lang`, and `wasm-validate` accepts each one. `build/notraptool` (`test/notraptool.c`) accepts these three modules and the module of `examples/functions.lang`: no `unreachable`, no `memory.grow`, only the opcodes of `src/wasmop.h`, a divisor guard before each `i64.div_u` and `i64.rem_u`, and memory 0 with maximum = minimum. `build` lowers the `state` family of `examples/state-no-history.lang` as a plain family |
 | `notrap bad rows: 9 checked` | `build/notraptool` refuses each module of `test/notrap/bad/` (`wat2wasm` makes it from its `.wat` file): exit 1 and the message of its line in `test/notrap/bad/expect.txt`. The 9 modules have `unreachable`, `memory.grow`, an `i64.div_u` and an `i64.rem_u` with no guard, a memory maximum above the minimum, a memory with no maximum, `i32.add` (an opcode that is not in `src/wasmop.h`), a `call` in function 0 (the allocator) and a `call` whose target is not function 0 |
 | `spine evals: 10 checked` | `langc --kit eval` gives each eval of `test/ir/spine.lang` at 4 |
-| `wasm: 40 modules valid` | all examples, `test/ir/natops.lang`, `test/ir/block.lang` and `test/ir/proof-trap.lang` pass validation and `build/notraptool` |
-| `c99: 40 modules built` | all 40 modules emit C99 (`--c99`) and build with `cc -std=c99 -Wall -Wextra -Werror` and `tcc -std=c99 -Wall -Werror` |
-| `ub modules: 40 checked` | `build/ubtool` accepts all 40 generated C99 modules |
-| `ubsan: 40 modules, 0 reports` | all 40 C99 modules build and run under clang UBSan (`-fsanitize=undefined,integer -fno-sanitize=unsigned-integer-overflow -fno-sanitize-recover=all`) with zero reports |
-| `native: 40 built` | all 40 modules build native executables in process via `--native` (libtcc) |
-| `esm: 40 modules` | all 40 modules emit ES modules (`--esm`) |
-| `esm modules: 40 checked` | `build/esmtool` accepts all 40 generated ES modules |
+| `wasm: 44 modules valid` | all examples, `test/ir/natops.lang`, `test/ir/block.lang` and `test/ir/proof-trap.lang` pass validation and `build/notraptool` |
+| `c99: 44 modules built` | all 44 modules emit C99 (`--c99`) and build with `cc -std=c99 -Wall -Wextra -Werror` and `tcc -std=c99 -Wall -Werror` |
+| `ub modules: 44 checked` | `build/ubtool` accepts all 44 generated C99 modules |
+| `ubsan: 44 modules, 0 reports` | all 44 C99 modules build and run under clang UBSan (`-fsanitize=undefined,integer -fno-sanitize=unsigned-integer-overflow -fno-sanitize-recover=all`) with zero reports |
+| `native: 44 built` | all 44 modules build native executables in process via `--native` (libtcc) |
+| `esm: 44 modules` | all 44 modules emit ES modules (`--esm`) |
+| `esm modules: 44 checked` | `build/esmtool` accepts all 44 generated ES modules |
 | `differential: 2001 cases x 4 targets, 0 mismatches` | `langc eval` and all 6 columns (`wasm`, `c99-cc`, `c99-tcc`, `c99-ubsan`, `native`, `esm`) agree on every grid case; a trap, throw, signal or non-zero exit fails |
 | `ub bad rows: 21 checked` | `build/ubtool` refuses each of the 21 bad C99 fixtures in `test/ub/bad/` with its message in `test/ub/bad/expect.txt` |
 | `esm bad rows: 13 checked` | `build/esmtool` refuses each of the 13 bad ES module fixtures in `test/esm/bad/` with its message in `test/esm/bad/expect.txt` |
 | `sqlite: PROBE OK sqlite 3.54.1 tables 5 defs 1 foreign_keys 0` | `build/probe/sqlite-probe` makes the schema in a fresh file, writes and reads one `defs` row; the S1 baseline (`foreign_keys 0`) |
-| `db rows: 21 checked` | the codebase database rows (1) to (19) with the export-alias check and (8b): the Poseidon2 KAT, the hash pin, alpha-equal and changed hashes, foreign keys, export then add, export database alias, refused add, repoint and re-check, rename, query, busy fault, `ROLLBACK`, term and type export order, and S4 Words, Field, Record and ZK round-trips (`build/dbtool`, `test/db/`) |
+| `db rows: 22 checked` | the codebase database rows (1) to (19) with the export-alias check and (8b): the Poseidon2 KAT, the hash pin, alpha-equal and changed hashes, foreign keys, export then add, export database alias, refused add, repoint and re-check, rename, query, busy fault, `ROLLBACK`, term and type export order, S4 Words, Field, Record and ZK round-trips, and the S7 FHE and MPC round-trip of `test/db/s7-roundtrip.lang` (`build/dbtool`, `test/db/`) |
 | `circuit lowerings: 2 lowered` | `langc build` lowers `examples/circuit-bn254.lang` (`--plonkish`) and `examples/circuit-goldilocks.lang` (`--air`) to the constraint IR, and the E-4 check passes |
-| `circuit refusals: 16 checked` | the 11 refusal rows of `test/circuit-bad/expect.txt` (`CIRCUIT_ENTRY`, `CIRCUIT_LOWER`, `CIRCUIT_FIELD`, `CIRCUIT_UNCONSTRAINED`) and 5 CLI `USAGE` rows |
+| `circuit refusals: 18 checked` | the 13 refusal rows of `test/circuit-bad/expect.txt` (`CIRCUIT_ENTRY`, `CIRCUIT_LOWER`, `CIRCUIT_FIELD`, `CIRCUIT_UNCONSTRAINED`; 2 of them are the S7 rows `fhe.lang` and `mpc.lang`) and 5 CLI `USAGE` rows |
 | `plonkish: 6 circuits, 6 witnesses ok` | `build/sattool` prints `ok` for each of the 6 circuits of the `--plonkish` JSON |
 | `sat bad rows: 14 checked` | `build/sattool` refuses each of the 13 fixtures of `test/satcheck/` with its code in `test/satcheck/expect.txt`, and 1 `USAGE` row |
 | `air: 6 circuits, 6 witnesses ok` | `build/sattool` prints `ok` for each of the 6 circuits of the `--air` JSON |
@@ -291,6 +310,18 @@ how to replace the sample domain.
 | `circuit pub: 2 witnesses x 2 printers, 0 failures` | each of the 2 guest circuits of `test/circuit-pub/pub-bn254.lang` and of `test/circuit-pub/pub-goldilocks.lang` builds, and `build/sattool` accepts each witness. The AIR document has `k` 3 with 8 rows for 5 public scalars and `k` 6 with 64 rows for 33 public scalars |
 | `circuit bytes: 4 outputs pinned, 0 mismatches` | the SHA-256 hash of each of 4 JSON outputs is the pinned hash (deterministic printers) |
 | `cir unsat rows: 8 checked` | `build/cirtool` gives each of 8 negative E-4 witness rows to `cir_check`, which refuses each |
+| `fhe lowerings: 1 lowered` | `langc build --fhe` lowers `examples/fhe-graph.lang` to the FHE op graph, and the E-5 check passes |
+| `fhe refusals: 11 checked` | the 7 refusal rows of `test/fhe-bad/expect.txt` (`FHE_ENTRY`, `FHE_LOWER`) and 4 CLI `USAGE` rows |
+| `fhe graphs: 13 graphs, 111 plain evals ok` | `build/fhetool` prints `ok` for the 13 graphs and the 111 witness rows of the `--fhe` JSON |
+| `fhe bad rows: 25 checked` | `build/fhetool` gives each of the 21 fixtures of `test/fhecheck/` its line in `test/fhecheck/expect.txt` (3 `ok` rows and 18 refusals with the codes `FHE_JSON`, `FHE_NOISE` and `FHE_CHECK`), and 4 `USAGE` rows |
+| `fhe grid: 38 cases, 0 mismatches` | for each case of `test/fhe-grid/cases.txt`, `langc eval` and `build/fhetool --eval` on the `--fhe` JSON of `examples/fhe-graph.lang` give the same bit |
+| `mpc lowerings: 1 lowered` | `langc build --mpc` lowers `examples/mpc-circuit.lang` to the MPC circuit, and the E-6 check passes |
+| `mpc refusals: 19 checked` | the 15 refusal rows of `test/mpc-bad/expect.txt` (`MPC_ENTRY`, `MPC_LOWER`, `MPC_PARTIES`) and 4 CLI `USAGE` rows |
+| `mpc circuits: 32 circuits, 288 plain evals ok` | `build/mpctool` prints `ok` for the 32 circuits (16 BN254 and 16 Goldilocks) and the 288 witness rows of the `--mpc` JSON |
+| `mpc bad rows: 48 checked` | `build/mpctool` gives each of the 44 fixtures of `test/mpccheck/` its line in `test/mpccheck/expect.txt` (7 `ok` rows and 37 refusals with the codes `MPC_JSON`, `MPC_PARTIES` and `MPC_CHECK`), and 4 `USAGE` rows |
+| `mpc grid: 39 cases x 2 fields, 0 mismatches` | for each case of `test/mpc-grid/cases.txt` and each of the 2 fields, `langc eval` and `build/mpctool --eval` on the `--mpc` JSON of `examples/mpc-circuit.lang` give the same result |
+| `s7 bytes: 2 outputs pinned, 0 mismatches` | a second build gives the same bytes, and the SHA-256 hash of each of the 2 JSON outputs is the pinned hash (deterministic printers) |
+| `s7 check rows: 44 checked` | `build/s7checktool` gives each of 44 negative E-5 and E-6 rows (13 FHE and 31 MPC) to `fhe_check` or `mpc_check`, which refuses each |
 | `gate: 0 failures` | the sum of all failures of `test/gate.sh` |
 | `review regressions: passed` | `test/review.sh` passes |
 | `domain regressions: passed` | `build/fronttool` (the domain declaration rows) passes |
@@ -336,8 +367,9 @@ result.
   minimum = maximum = the pages of that bound, at least 1 page). An entry
   with no static heap bound refuses (`REFUSE_LOWER`,
   `test/ir/spine.lang`), and S4 base types refuse lowering
-  (`REFUSE_LOWER`, `test/ir/s4-op.lang`) on all 4 run targets (S7 and S9
-  give other encodings).
+  (`REFUSE_LOWER`, `test/ir/s4-op.lang`) on all 4 run targets. The S7 FHE and
+  MPC operations refuse in the same way (`test/ir/fhe.lang`,
+  `test/ir/mpc.lang`); their targets are `--fhe` and `--mpc`.
 - Source files are at most 1 MiB. `Nat` literals are at most
   18446744073709551615.
 - The circuit targets (`--plonkish`, `--air`) lower the Q-S6-1 scope
@@ -345,3 +377,11 @@ result.
   relation gives `CIRCUIT_LOWER`; these gadgets go to a later slice. The
   limits of the constraint IR are `k <= 16`, 64 columns and an
   expression depth of 200.
+- The FHE and MPC targets (`--fhe`, `--mpc`) accept the entry shapes of
+  `SPEC.md` section 7 only (`FHE_ENTRY`, `MPC_ENTRY`). An FHE op graph
+  has at most 16 inputs, 4096 nodes and 16 outputs (an entry gives 1
+  output). An MPC circuit has at most 16 shares, 64 triples, 16 bits,
+  4096 gates and 4096 Bristol gates, for 2 to 8 parties. One JSON file
+  holds at most 1024 graphs or circuits, with at most 64 witness rows
+  for each. The evaluators are plain models: the host has no lattice
+  arithmetic and no network protocol.

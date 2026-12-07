@@ -80,7 +80,7 @@ the host form of each former.
 
 | ID | Status on tcc-wasm | Effect on this language | Open item |
 |---|---|---|---|
-| F15 | PARTIAL: only the domain file declares an indexed family; a constructor takes the indices first; no field type refers to an index; the index erases on Wasm | `Fin n`, `Bytes n` and `Share n` (section 5) need an index. `Fin n` and `Bytes n` are core in C with a `U64` index (Q-S4-1). `Share n`: not ruled (slice S7) | O15 (RULED for S4) |
+| F15 | PARTIAL: only the domain file declares an indexed family; a constructor takes the indices first; no field type refers to an index; the index erases on Wasm | `Fin n`, `Bytes n` and `Share p n` (section 5) need an index. `Fin n` and `Bytes n` are core in C with a `U64` index (Q-S4-1). `Share p n`, `MacKey p n` and `Triple p n` are core in C with a `FieldId` index and a party count from 2 to 8 (Q-S7-2) | O15 (RULED for S4 and S7) |
 | F6 | DONE with a host limit: a fold over a run-time tree refuses with `REFUSE_RUNTIME_TREE` | The record `Log` is an opaque Merkle mountain range of at most 64 peak digests, so no tree exists at run time and `Log` has no `fold` (Q-S4-1) | O15 (RULED for S4) |
 | F9 | DONE with a host limit: a function value at run time refuses with `REFUSE_RUNTIME_CLOSURE` | The entries are first order | none |
 | F12, F13 | DONE: `Path A x y`, `PathP` and the interval `I`; `refl`, `sym`, `cong` and `funExt` are builtins; `trans` (by `hcomp`) and `transport` (by `transp`) are guest definitions; a path erases on Wasm | The Cubical TT kernel port of S2 gives paths (Q-S1-4). `Path` replaces `Eq` (Q-S2-4) | none |
@@ -120,8 +120,8 @@ rulings. The slice of each group fixes its exact list.
 | `F p`, `NonZero (F p)` | The proof field and its nonzero elements (section 1) | `p : FieldId` is `BN254` (the scalar field) or `Goldilocks` (Q-S1-7). `NonZero (F p)` is `F*` (Q-S4-4). Core in C (`src/base/field.c`). The checker checks a literal against the modulus. The definition hash uses BN254. Probe-forced: `Nat` is u64, so a BN254 element needs more than one word (`probe/CAPABILITY.md` section 4). |
 | `Digest h`, `Log h`, `Root h`, `Inclusion h`, `Consistency h` | The append-only public record of content hashes and its proofs (section 1) | RFC 9162 section 2.1 over a Merkle mountain range (`src/base/merkle.c`). `h : HashId` is `Sha256` (exact RFC 9162; the golden vectors pass) or `Poseidon2` (the O16 instance) (Q-S4-3). Core in C. `Log h` is opaque (section 4). |
 | `Stmt`, `Witness`, `Proof` | ZK: a statement, its witness and a proof (section 1) | Core in C with check and eval (Q-S4-6). A `Proof` is a 32-byte Poseidon2 digest over domain tag `notary.zk.proof.v1\0` and canonical quoted tree bytes of `P`, `W`, `Rel` and `pub`; it does not depend on the witness value. PLONKish (Halo2, KZG on BN254) and AIR (STARK, Goldilocks) from one constraint IR (Q-S1-6): slice S6. |
-| `Pk`, `Sk`, `Bk`, `Ct` | FHE: the public key, the secret key, the bootstrap key and a ciphertext (section 1) | TFHE. One ciphertext holds one bit. No level index (Q-S1-8). Parameter set: not ruled (slice S7). |
-| `Share n`, `MacKey`, `Triple`, `Abort` | MPC: a share among n parties, the MAC key, a Beaver triple and the abort result (section 1) | Dishonest-majority SPDZ with MACs. `Abort` has no party field (Q-S1-9). Host form: not ruled (slice S7). |
+| `Pk`, `Sk`, `Bk`, `Ct` | FHE: the public key, the secret key, the bootstrap key and a ciphertext (section 1) | TFHE. One ciphertext holds one bit. No level index (Q-S1-8). Core in C with check and eval (S7, Q-S7-1). The parameter set is `tfhe-128-bin-v1`: at most one gate between two bootstraps (E-5). The evaluator is a plain model: a ciphertext is a key number and one bit. Each operation is total: `fheDecrypt` with any `Sk` gives a `Bool`, and with the matching key it gives the exact bit. |
+| `Share p n`, `MacKey p n`, `Triple p n`, `Abort` | MPC: a share among n parties, the MAC key, a Beaver triple and the abort result (section 1) | Dishonest-majority SPDZ with MACs. `Abort` has no party field (Q-S1-9), and `abort : Abort` is its one value. Core in C with check and eval (S7, Q-S7-2). `p : FieldId` is `BN254` or `Goldilocks`, and `n : U64` is the party count. The checker refuses a party count that is not a known number from 2 to 8 (`MPC_PARTIES`). |
 | `Model`, `Prompt`, `Genome`, `Fitness`, `Seed`, `GovProof` | Governance: the LLM, its input, a candidate amendment (reading), its score, the PRNG seed and the proof of governance (section 1) | The `Model` type carries the file size, at most 3,000,000,000 bytes (Q-S1-11). `GovProof` proves the inference of a small distilled scorer only (Q-S1-12). Host form: not ruled (slice S9). |
 
 ## 6. Core operations
@@ -135,8 +135,8 @@ ruled" until the slice of its group.
 | `fZero`, `fOne`, `fAdd`, `fSub`, `fMul`, `fNeg`, `fInv`, `fEq`, `fFromU64`, `fFromBytes`, `fToBytes` | core in C (S4, Q-S4-4) | The field operations on `F p`. The inverse has no zero case (section 1; `test/check/field-bn254-inv-zero.lang`). |
 | `digestOf`, `digestBytes`, `digestEq`, `rootOf`, `rootBytes`, `rootEq`, `hashLeaf`, `hashNode`, `logEmpty`, `logSize`, `logAppend`, `logRoot`, `mkInclusion`, `mkConsistency`, `verifyInclusion`, `verifyConsistency` | core in C (S4, Q-S4-3) | The record operations (section 1): RFC 9162 sections 2.1.3 and 2.1.4. `logAppend` takes `AddFits U64 (logSize h log) 1`. A proof path is a `FreeMon (Digest h)`. A verify returns `Bool`. |
 | `mkStmt`, `stmtPub`, `mkWitness`, `witnessVal`, `zkProve`, `zkVerify`, `proofBytes`, `proofFromBytes`, `proofEq` | core in C (S4, Q-S4-6); circuit targets slice S6 | ZK. `zkProve` takes `r : Rel (stmtPub P s) (witnessVal W w)`, so each well-typed input has a witness that satisfies the relation (E-4; section 1). `zkVerify` gives `true` only for a proof matching the domain-tagged Poseidon2 digest of canonical `P`, `W`, `Rel` and `pub`. |
-| encrypt, decrypt, `not`, `and`, `or`, `xor`, `mux` | not ruled (slice S7) | The TFHE gates. A bootstrap follows each binary gate (Q-S1-8, E-5; section 1). |
-| share, add, mul with a Beaver triple, open | not ruled (slice S7) | SPDZ. `open` checks the MAC and gives `Abort` on a bad MAC (Q-S1-9, E-6; section 1). |
+| `fheSk`, `fhePk`, `fheBk`, `fheEncrypt`, `fheDecrypt`, `fheNot`, `fheAnd`, `fheOr`, `fheXor`, `fheMux` | core in C (S7, Q-S7-1); FHE op graph target slice S7 | The TFHE gates. `fheAnd`, `fheOr`, `fheXor` and `fheMux` take the `Bk`, and a bootstrap follows each of these gates (Q-S1-8, E-5; section 1). `fheNot` adds no noise and has no bootstrap. |
+| `abort`, `mpcMacKey`, `mpcTriple`, `mpcShare`, `mpcAdd`, `mpcSub`, `mpcScale`, `mpcMul`, `mpcOpen`, `mpcCorrupt` | core in C (S7, Q-S7-2); MPC circuit target slice S7 | SPDZ. `mpcMacKey` and `mpcTriple` are the dealer constructors of the offline phase; they are in `langc` for eval and the test grid only (O17). `mpcMul` uses one `Triple`. `mpcOpen` gives `Sum Abort (F p)`: it checks the MAC `sum(m_i) == alpha * sum(x_i)` over `F p` and gives `inl abort` on a bad MAC (Q-S1-9, E-6; section 1). `mpcCorrupt` makes a share with a bad MAC for the negative E-6 tests. |
 | `infer`, select, crossover, mutate, `amend`, prove and verify a `GovProof` | not ruled (slice S9) | Governance. `infer` is deterministic and greedy, with a fixed token bound. An amendment is a codebase transaction (section 1; `docs/PLAN.md` section 6). |
 | `natAdd`, `natMul` | `(a b : Nat) -> AddFits Nat a b -> Nat`, `(a b : Nat) -> MulFits Nat a b -> Nat` (kit-only) | Kit-only `Nat` addition and multiplication require evidence that the result fits in a u64. |
 | `addFits`, `mulFits` | `[T] -> (a b : T) -> Option (AddFits T a b)` / `Option (MulFits T a b)` | Polymorphic over `U32` and `U64` (and kit-only `Nat`); produce the evidence when the result fits and `none` on overflow. |
@@ -231,6 +231,59 @@ evaluates each witness against each printed constraint and prints `ok`
 or one code: `SAT_JSON`, `SAT_IR`, `SAT_GATE`, `SAT_LOOKUP`, `SAT_COPY`,
 `SAT_BOUNDARY` or `SAT_TRANSITION`.
 
+S7 adds two targets for the FHE and MPC groups (Q-S7-1 to Q-S7-4):
+`--fhe OUT` and `--mpc OUT`. These targets do not use the run IR or the
+CIR. Each lowering is by evaluation: it applies the entry to fresh
+variables and reads the stuck result. OUT is one JSON file. A refusal
+writes no output.
+
+- FHE op graph (`src/fhe.h`, `src/front/fhe.c`, `src/fhe.c`): an entry
+  is a definition whose type is a function to `Ct` with 1 binder or
+  more, and each binder type is `Bk` or `Ct`. `--fhe OUT` writes the
+  `notary-fhe` v1 JSON (`params` is `tfhe-128-bin-v1`): for each graph
+  the inputs, the typed DAG nodes (`input`, `const`, `bk`, `not`, `and`,
+  `or`, `xor`, `mux`, `boot`), the outputs and the plain witness bits.
+  An explicit `boot` node follows each `and`, `or`, `xor` and `mux`
+  node. The limits are 16 inputs, 4096 nodes and 16 outputs (an entry
+  gives 1 output). The codes are `FHE_ENTRY` (the entry shape, or no
+  entry), `FHE_LOWER` (the body or a limit), `FHE_NOISE` (E-5) and
+  `FHE_CHECK`.
+- MPC circuit (`src/mpc.h`, `src/front/mpc.c`, `src/mpc.c`): an entry is
+  a definition whose type is a function to `Sum Abort (F p)` with 1
+  binder or more. The binder types are `MacKey p n` (exactly 1),
+  `Triple p n`, `Share p n` and `Bool` (a public bit), and the result
+  is an `mpcOpen` with that key. `--mpc OUT` writes the `notary-mpc` v1
+  JSON: for each circuit the field (`bn254-fr` or `goldilocks`), the
+  party count `n`, the arithmetic SPDZ gates (`input`, `add`, `sub`,
+  `scale`, `mul`, `corrupt`, `select`), the witness rows with the MAC
+  trace, and the outputs (`ok` or `abort`). A circuit with `Bool`
+  binders has a `bristol` section also: the Bristol Fashion listing of
+  the boolean sub-part (`XOR`, `AND`, `INV`, `EQ`, `EQW`). Each `select`
+  gate reads one output wire of that section (O18). One triple is for
+  one `mul` gate only. The codes are `MPC_ENTRY`, `MPC_LOWER`,
+  `MPC_PARTIES` (binders with different party counts) and `MPC_CHECK`.
+
+The noise obligation (E-5, Q-S7-1): before `langc` opens OUT, the
+in-process check `fhe_check` checks the structure of the DAG, then the
+one-gate noise bound, then each witness row against `eval`. A gate with
+an argument of gate depth 1 or more, or a gate with no `boot` node,
+gives `FHE_NOISE`. The MAC obligation (E-6, Q-S7-2): the in-process
+check `mpc_check` checks the party count (`2 <= n <= 8`), the
+structure, the Bristol section and then each witness row. For each row
+it computes the MAC trace and the output again from the gates. The
+output gate opens `v = sum(x_i)`. It gives `abort` when
+`sum(m_i) != alpha * v`, or when a `mul` gate found a bad MAC (the
+`bad` flag stays set). A difference from `eval` gives `MPC_CHECK`.
+`build/fhetool` (`test/fhetool.c`) and `build/mpctool`
+(`test/mpctool.c`) are independent checkers of the printed JSON. Each
+tool parses the file, does the same checks and evaluates each witness
+row. `build/fhetool` prints an `ok` line or one code: `FHE_JSON`,
+`FHE_NOISE` or `FHE_CHECK`. `build/mpctool` prints an `ok` line or one
+code: `MPC_JSON`, `MPC_PARTIES` or `MPC_CHECK`. It does the field
+arithmetic on u64 words with no 128-bit integers. The S7 operations
+stay refused on the S5 targets (`REFUSE_LOWER`) and on the S6 circuit
+targets (`CIRCUIT_LOWER`).
+
 The targets of `docs/PLAN.md` section 7, with the slice of each:
 
 | Target | Form | Slice |
@@ -239,8 +292,8 @@ The targets of `docs/PLAN.md` section 7, with the slice of each:
 | C99, native | portable source with unsigned fixed-width words; `langc build --native` compiles it with libtcc | S5 |
 | ES module | `BigInt` words, no `throw` | S5 |
 | PLONKish, AIR | one constraint IR, two printers | S6 |
-| FHE op graph | a DAG of FHE operations | S7 |
-| MPC circuit | circuit format open (Q-S7-2) | S7 |
+| FHE op graph | a DAG of TFHE operations with explicit `boot` nodes (`notary-fhe` v1 JSON) | S7 |
+| MPC circuit | an arithmetic SPDZ circuit over `F p` with a Bristol Fashion section for the boolean sub-parts (`notary-mpc` v1 JSON, O18) | S7 |
 | RISC-V zkVM ELF | an ELF for SP1 (Q-S1-13) | S8 |
 
 An instance is a top-level definition whose type is a data type (F14).
@@ -251,7 +304,7 @@ An instance is a top-level definition whose type is a data type (F14).
 | `Flag` | 0 or 1 in an i64 |
 | A data type | the heap form of `docs/host/README.md` |
 | A definition hash | 32 bytes, big-endian (`docs/PLAN.md` section 3) |
-| The base types of section 5 | S4 gives check and eval only; S4 types are not entry types on any target (non-`Nat`/`Flag` definitions are skipped during lowering), and IR lowering (`src/front/lower.c`, `REFUSE_LOWER`) refuses any residual S4 operation inside a lowered `Nat`/`Flag` entry, for each S5 target (Q-S5-2); S6 gives the circuit encodings of `F p`, `Bool`, `U32`, `U64` and `Prod` inside a `zkProve` relation (Q-S6-1); other target encodings: slices S7 and S9 |
+| The base types of section 5 | S4 gives check and eval only; S4 types are not entry types on any target (non-`Nat`/`Flag` definitions are skipped during lowering), and IR lowering (`src/front/lower.c`, `REFUSE_LOWER`) refuses any residual S4 operation inside a lowered `Nat`/`Flag` entry, for each S5 target (Q-S5-2); S6 gives the circuit encodings of `F p`, `Bool`, `U32`, `U64` and `Prod` inside a `zkProve` relation (Q-S6-1); S7 gives the FHE op graph of a function to `Ct` and the MPC circuit of a function to `Sum Abort (F p)` (Q-S7-3); other target encodings: slice S9 |
 
 ## 8. Host and target
 
@@ -312,6 +365,21 @@ trace grows to hold them (`test/circuit-pub/`), 4 pinned hashes of
 the JSON output bytes and 8 negative E-4 witness rows in
 `build/cirtool`.
 
+S7 adds three tools on TinyCC: `build/fhetool` (`test/fhetool.c`),
+`build/mpctool` (`test/mpctool.c`) and `build/s7checktool`
+(`test/s7checktool.c`). The S7 rows of `test/gate.sh` are: 1 FHE
+lowering, 11 FHE refusals (7 in `test/fhe-bad/` and 4 usage rows), 13
+FHE graphs with 111 plain evals `ok` in `build/fhetool`, 25 fhe bad
+rows (21 in `test/fhecheck/` and 4 usage rows), the FHE guest grid of
+38 cases (`test/fhe-grid/`), 1 MPC lowering, 19 MPC refusals (15 in
+`test/mpc-bad/` and 4 usage rows), 32 MPC circuits with 288 plain evals
+`ok` in `build/mpctool`, 48 mpc bad rows (44 in `test/mpccheck/` and 4
+usage rows), the MPC guest grid of 39 cases x 2 fields
+(`test/mpc-grid/`), 2 pinned hashes of the JSON output bytes and 44
+negative E-5 and E-6 rows in `build/s7checktool` (13 FHE and 31 MPC).
+S7 adds 2 circuit refusals also (`test/circuit-bad/fhe.lang`,
+`test/circuit-bad/mpc.lang`), so the gate has 18.
+
 ## 9. Open items
 
 O1 to O14 are the questions Q-S1-1 to Q-S1-14. `docs/PLAN.md` section 1
@@ -357,7 +425,9 @@ answers verbatim.
   (USER) for S4 (Q-S4-1 to Q-S4-6): the Words, Field, Record and ZK types
   are core types in C (`VIS_GUEST`), and `Log` is an opaque Merkle
   mountain range of at most 64 peak digests with no `fold`. FHE and MPC
-  types: not ruled (slice S7). Governance types: not ruled (slice S9).
+  types: RULED 2026-12-06 (USER) for S7 (Q-S7-1, Q-S7-2): `Pk`, `Sk`,
+  `Bk`, `Ct`, `Share p n`, `MacKey p n`, `Triple p n` and `Abort` are
+  core types in C (`VIS_GUEST`). Governance types: not ruled (slice S9).
 - O16. The Poseidon2 instance (Q-S3-1). RULED 2026-12-01 (USER): the
   paper instance (Q-S3-1 (a)). The BN254 scalar field, width 3, R_F 8,
   R_P 56, S-box x^5, external matrix circ(2, 1, 1), internal matrix
@@ -365,8 +435,15 @@ answers verbatim.
   LFSR. The sponge has rate 2. The input is a version element 1, a length
   element (the byte count), then the bytes as 31-byte big-endian chunks.
   The KAT is `permute(0, 1, 2)` of the HorizenLabs reference. Slice S3.
-- O17. The SPDZ offline phase (Q-S7-1). Not ruled (slice S7).
-- O18. The MPC circuit form (Q-S7-2). Not ruled (slice S7).
+- O17. The SPDZ offline phase (`docs/PLAN.md` section 10, Q-S7-1). RULED
+  2026-12-06 (USER, answer (a), in the S7 session ruling Q-S7-2): the
+  dealer constructors `mpcMacKey` and `mpcTriple` are in `langc` for
+  eval and the test grid only. The host has no offline protocol.
+  Slice S7.
+- O18. The MPC circuit form (`docs/PLAN.md` section 10, Q-S7-2). RULED
+  2026-12-06 (USER, answer (a), in the S7 session ruling Q-S7-2): an
+  arithmetic SPDZ circuit over `F p` plus a Bristol Fashion listing for
+  the boolean sub-parts. Slice S7.
 - O19. The scorer bound and the rest of the `GovProof` statement
   (Q-S9-1). Not ruled (slice S9).
 - O20. The step limit of the evaluator under PLAN R1. Probe-forced
@@ -446,3 +523,27 @@ lowerings, 16 circuit refusals, 6 PLONKish circuits and 6 AIR circuits
 with each witness `ok`, 14 sat bad rows, 15 air bad rows, the circuit
 grid of 16 witnesses x 2 printers with 0 failures, 4 pinned circuit
 outputs with 0 mismatches and 8 cir unsat rows. S7 is next.
+
+Status 2026-12-06: S7 is complete. The USER ruled Q-S7-1 to Q-S7-4
+(O15 for S7, O17 and O18). The host has 35 FHE and MPC core enumerators
+with check and eval. Two printers give the FHE op graph (`--fhe`,
+`notary-fhe` v1 JSON, `tfhe-128-bin-v1`) and the MPC circuit (`--mpc`,
+`notary-mpc` v1 JSON over BN254 and Goldilocks, plain SPDZ with a
+Bristol Fashion section). The E-5 check `fhe_check` and the E-6 check
+`mpc_check` run in process before `langc` writes, and `build/fhetool`
+and `build/mpctool` check each printed witness row independently.
+`build/s7checktool` gives 44 negative E-5 and E-6 rows. Each of the 19
+mutants of `notary-lang-work/s7/u5-mutants.md` turns a row red. The gate
+gives 41 examples, 21 parse refusals, 217 check refusals, 242 evals, 44
+wasm rows, 44 c99 modules, 44 ubtool modules, 44 ubsan modules, 44
+native builds, 44 esm modules, 2001 differential cases x 4 targets with
+0 mismatches, 21 ub bad rows, 13 esm bad rows, 22 db rows, 2 circuit
+lowerings, 18 circuit refusals, 6 PLONKish circuits and 6 AIR circuits
+with each witness `ok`, 14 sat bad rows, 15 air bad rows, the circuit
+grid of 16 witnesses x 2 printers with 0 failures, 4 pinned circuit
+outputs with 0 mismatches, 8 cir unsat rows, 1 FHE lowering, 11 FHE
+refusals, 13 FHE graphs with 111 plain evals `ok`, 25 fhe bad rows, the
+FHE grid of 38 cases with 0 mismatches, 1 MPC lowering, 19 MPC
+refusals, 32 MPC circuits with 288 plain evals `ok`, 48 mpc bad rows,
+the MPC grid of 39 cases x 2 fields with 0 mismatches, 2 pinned S7
+outputs with 0 mismatches and 44 s7 check rows. S8 is next.

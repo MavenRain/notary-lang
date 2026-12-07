@@ -1,0 +1,2 @@
+-- MPC_PARTIES (S7 U2): party count must be a statically known literal in 2..8.
+def bad : (n : U64) -> Type 0 := fun (n : U64) => Share BN254 n

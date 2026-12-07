@@ -17,6 +17,8 @@
 #include "native.h"
 #include "plonkish.h"
 #include "air.h"
+#include "fhe.h"
+#include "mpc.h"
 #include "target.h"
 
 #define ARENA_LIMIT_BYTES ((size_t)1 << 30)
@@ -41,6 +43,8 @@ typedef enum {
   BUILD_NATIVE,
   BUILD_PLONKISH,
   BUILD_AIR,
+  BUILD_FHE,
+  BUILD_MPC,
 } BuildTarget;
 
 typedef struct {
@@ -81,6 +85,8 @@ static const struct {
   {"--native", BUILD_NATIVE},
   {"--plonkish", BUILD_PLONKISH},
   {"--air", BUILD_AIR},
+  {"--fhe", BUILD_FHE},
+  {"--mpc", BUILD_MPC},
 };
 
 static int usage(FILE *err) {
@@ -88,7 +94,7 @@ static int usage(FILE *err) {
         "       langc [--kit] eval PROG NAME [ARGS...]\n"
         "       langc [--kit] ir PROG\n"
         "       langc [--kit] abi PROG\n"
-        "       langc [--kit] build PROG {-o OUT [--runtime] | --c99 OUT | --esm OUT | --native OUT | --plonkish OUT | --air OUT}\n"
+        "       langc [--kit] build PROG {-o OUT [--runtime] | --c99 OUT | --esm OUT | --native OUT | --plonkish OUT | --air OUT | --fhe OUT | --mpc OUT}\n"
         "       langc [--kit] [--db PATH] add PROG\n"
         "       langc [--db PATH] export DIR\n"
         "       langc [--db PATH] rename OLD NEW\n"
@@ -140,7 +146,7 @@ static int parse_build_options(int argc, char **argv, Options *opt, Diag *diag) 
     return diag_fail(diag, "USAGE", NULL, "unknown build argument '%s'", argv[i]);
   }
   if (opt->target == BUILD_NONE) {
-    return diag_fail(diag, "USAGE", NULL, "build takes one of -o OUT, --c99 OUT, --esm OUT, --native OUT, --plonkish OUT and --air OUT");
+    return diag_fail(diag, "USAGE", NULL, "build takes one of -o OUT, --c99 OUT, --esm OUT, --native OUT, --plonkish OUT, --air OUT, --fhe OUT and --mpc OUT");
   }
   if (opt->runtime && opt->target != BUILD_WASM) {
     return diag_fail(diag, "USAGE", NULL, "--runtime is valid only with -o OUT");
@@ -214,6 +220,28 @@ static int run_target(const Options *opt, Machine *machine, Diag *diag) {
     if (!ok) remove(opt->out_path);
     return ok ? 0 : 1;
   }
+  if (opt->command == CMD_BUILD && opt->target == BUILD_FHE) {
+    FheProgram fprog;
+    if (!fhe_lower_program(machine, &fprog)) return 1;
+    out = fopen(opt->out_path, "wb");
+    if (out == NULL) return diag_fail(diag, "IO", NULL, "cannot write '%s'", opt->out_path) + 1;
+    ok = fhe_write(&fprog, out, diag);
+    ok = fclose(out) == 0 && ok;
+    /* A writer or close failure leaves a partial document. Do not keep it. */
+    if (!ok) remove(opt->out_path);
+    return ok ? 0 : 1;
+  }
+  if (opt->command == CMD_BUILD && opt->target == BUILD_MPC) {
+    MpcProgram mprog;
+    if (!mpc_lower_program(machine, &mprog)) return 1;
+    out = fopen(opt->out_path, "wb");
+    if (out == NULL) return diag_fail(diag, "IO", NULL, "cannot write '%s'", opt->out_path) + 1;
+    ok = mpc_write(&mprog, out, diag);
+    ok = fclose(out) == 0 && ok;
+    /* A writer or close failure leaves a partial document. Do not keep it. */
+    if (!ok) remove(opt->out_path);
+    return ok ? 0 : 1;
+  }
   if (!lower_program(machine, &prog)) return 1;
   switch (opt->command) {
     case CMD_IR:
@@ -251,6 +279,8 @@ static int run_target(const Options *opt, Machine *machine, Diag *diag) {
       return native_write(&prog, opt->out_path, stderr) ? 0 : 1;
     case BUILD_PLONKISH:
     case BUILD_AIR:
+    case BUILD_FHE:
+    case BUILD_MPC:
     case BUILD_NONE:
       return 1;
   }

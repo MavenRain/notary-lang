@@ -1,0 +1,23 @@
+{
+  "graphs": [
+    {
+      "witness": [
+        {"out": "1", "in": "0"},
+        {"out": "1", "in": "1"}
+      ],
+      "outputs": [4],
+      "nodes": [
+        {"input": 0, "op": "input"},
+        {"key": "2", "op": "bk"},
+        {"bit": 1, "key": "18446744073709551615", "op": "const"},
+        {"args": [0, 2], "bk": 1, "op": "xor"},
+        {"args": [3], "bk": 1, "op": "boot"}
+      ],
+      "inputs": ["ct"],
+      "key": "1",
+      "name": "mixed_keys"
+    }
+  ],
+  "params": "tfhe-128-bin-v1",
+  "notary-fhe": 1
+}

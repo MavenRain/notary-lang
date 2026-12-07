@@ -1,0 +1,3 @@
+def f : MacKey BN254 2 -> Share BN254 2 -> Bool -> Sum Abort (F BN254) :=
+  fun (k : MacKey BN254 2) (a : Share BN254 2) (b : Bool) =>
+    mpcOpen BN254 2 k (mpcScale BN254 2 (boolIf b 2 3) a)

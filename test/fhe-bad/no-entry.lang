@@ -1,0 +1,5 @@
+-- S7 U3 refusal: no FHE graph entry (closed Ct only -> FHE_ENTRY).
+def sk1 : Sk := fheSk 1
+def pk1 : Pk := fhePk sk1
+def c : Ct := fheEncrypt pk1 true
+def b : Bool := fheDecrypt sk1 c

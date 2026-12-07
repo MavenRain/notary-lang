@@ -1,0 +1,11 @@
+{"notary-fhe":1,"params":"tfhe-128-bin-v1","graphs":[
+  {"name":"not_depth2","key":"1","inputs":["bk","ct","ct"],"nodes":[
+    {"op":"input","input":0},
+    {"op":"input","input":1},
+    {"op":"input","input":2},
+    {"op":"and","bk":0,"args":[1,2]},
+    {"op":"not","args":[3]},
+    {"op":"xor","bk":0,"args":[4,2]},
+    {"op":"boot","bk":0,"args":[5]}
+  ],"outputs":[6],"witness":[{"in":"11","out":"1"}]}
+]}

@@ -1,0 +1,4 @@
+-- TYPE_MISMATCH (S7 U2): fheDecrypt requires Sk, not Pk.
+def sk0 : Sk := fheSk 1
+def pk0 : Pk := fhePk sk0
+def bad : Bool := fheDecrypt pk0 (fheEncrypt pk0 true)

@@ -1,0 +1,8 @@
+{"notary-fhe":1,"params":"tfhe-128-bin-v1","graphs":[
+  {"name":"unbooted_out","key":"1","inputs":["bk","ct","ct"],"nodes":[
+    {"op":"input","input":0},
+    {"op":"input","input":1},
+    {"op":"input","input":2},
+    {"op":"and","bk":0,"args":[1,2]}
+  ],"outputs":[3],"witness":[{"in":"11","out":"1"}]}
+]}

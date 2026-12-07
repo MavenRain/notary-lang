@@ -1,0 +1,79 @@
+-- S7 U2 guest MPC: additive secret sharing with MAC (Share, MacKey, Triple, Abort).
+
+-- BN254 (n = 2, n = 3, n = 8).
+def bnK2 : MacKey BN254 2 := mpcMacKey BN254 2 10
+def bnT2a : Triple BN254 2 := mpcTriple BN254 2 bnK2 11
+def bnT2b : Triple BN254 2 := mpcTriple BN254 2 bnK2 12
+def bnS42 : Share BN254 2 := mpcShare BN254 2 bnK2 13 42
+def bnS19 : Share BN254 2 := mpcShare BN254 2 bnK2 14 19
+def bnS23 : Share BN254 2 := mpcShare BN254 2 bnK2 15 23
+def bnS50 : Share BN254 2 := mpcShare BN254 2 bnK2 16 50
+def bnS8 : Share BN254 2 := mpcShare BN254 2 bnK2 17 8
+def bnS6 : Share BN254 2 := mpcShare BN254 2 bnK2 18 6
+def bnS7 : Share BN254 2 := mpcShare BN254 2 bnK2 19 7
+def bnS2 : Share BN254 2 := mpcShare BN254 2 bnK2 20 2
+
+def bnOpen : Sum Abort (F BN254) := mpcOpen BN254 2 bnK2 bnS42
+def bnAdd : Sum Abort (F BN254) := mpcOpen BN254 2 bnK2 (mpcAdd BN254 2 bnS19 bnS23)
+def bnSub : Sum Abort (F BN254) := mpcOpen BN254 2 bnK2 (mpcSub BN254 2 bnS50 bnS8)
+def bnScale : Sum Abort (F BN254) := mpcOpen BN254 2 bnK2 (mpcScale BN254 2 6 bnS7)
+def bnMulS : Share BN254 2 := mpcMul BN254 2 bnK2 bnT2a bnS6 bnS7
+def bnMul : Sum Abort (F BN254) := mpcOpen BN254 2 bnK2 bnMulS
+def bnMulChain : Sum Abort (F BN254) := mpcOpen BN254 2 bnK2 (mpcMul BN254 2 bnK2 bnT2b bnMulS bnS2)
+
+def bnK3 : MacKey BN254 3 := mpcMacKey BN254 3 30
+def bnT3 : Triple BN254 3 := mpcTriple BN254 3 bnK3 31
+def bnN3 : Sum Abort (F BN254) :=
+  mpcOpen BN254 3 bnK3 (mpcMul BN254 3 bnK3 bnT3 (mpcShare BN254 3 bnK3 32 5) (mpcShare BN254 3 bnK3 33 9))
+
+def bnK8 : MacKey BN254 8 := mpcMacKey BN254 8 40
+def bnT8 : Triple BN254 8 := mpcTriple BN254 8 bnK8 41
+def bnN8 : Sum Abort (F BN254) :=
+  mpcOpen BN254 8 bnK8 (mpcMul BN254 8 bnK8 bnT8 (mpcShare BN254 8 bnK8 42 11) (mpcShare BN254 8 bnK8 43 13))
+
+def bnBadS : Share BN254 2 := mpcCorrupt BN254 2 bnS6
+def bnCorrupt : Sum Abort (F BN254) := mpcOpen BN254 2 bnK2 bnBadS
+def bnCorruptMul : Sum Abort (F BN254) := mpcOpen BN254 2 bnK2 (mpcMul BN254 2 bnK2 bnT2a bnBadS bnS7)
+def bnScaleZeroCorrupt : Sum Abort (F BN254) := mpcOpen BN254 2 bnK2 (mpcScale BN254 2 (fZero BN254) bnBadS)
+
+-- Goldilocks (n = 2, n = 3, n = 8).
+def glK2 : MacKey Goldilocks 2 := mpcMacKey Goldilocks 2 10
+def glT2a : Triple Goldilocks 2 := mpcTriple Goldilocks 2 glK2 11
+def glT2b : Triple Goldilocks 2 := mpcTriple Goldilocks 2 glK2 12
+def glS42 : Share Goldilocks 2 := mpcShare Goldilocks 2 glK2 13 42
+def glS19 : Share Goldilocks 2 := mpcShare Goldilocks 2 glK2 14 19
+def glS23 : Share Goldilocks 2 := mpcShare Goldilocks 2 glK2 15 23
+def glS50 : Share Goldilocks 2 := mpcShare Goldilocks 2 glK2 16 50
+def glS8 : Share Goldilocks 2 := mpcShare Goldilocks 2 glK2 17 8
+def glS6 : Share Goldilocks 2 := mpcShare Goldilocks 2 glK2 18 6
+def glS7 : Share Goldilocks 2 := mpcShare Goldilocks 2 glK2 19 7
+def glS2 : Share Goldilocks 2 := mpcShare Goldilocks 2 glK2 20 2
+
+def glOpen : Sum Abort (F Goldilocks) := mpcOpen Goldilocks 2 glK2 glS42
+def glAdd : Sum Abort (F Goldilocks) := mpcOpen Goldilocks 2 glK2 (mpcAdd Goldilocks 2 glS19 glS23)
+def glSub : Sum Abort (F Goldilocks) := mpcOpen Goldilocks 2 glK2 (mpcSub Goldilocks 2 glS50 glS8)
+def glScale : Sum Abort (F Goldilocks) := mpcOpen Goldilocks 2 glK2 (mpcScale Goldilocks 2 6 glS7)
+def glMulS : Share Goldilocks 2 := mpcMul Goldilocks 2 glK2 glT2a glS6 glS7
+def glMul : Sum Abort (F Goldilocks) := mpcOpen Goldilocks 2 glK2 glMulS
+def glMulChain : Sum Abort (F Goldilocks) := mpcOpen Goldilocks 2 glK2 (mpcMul Goldilocks 2 glK2 glT2b glMulS glS2)
+
+def glK3 : MacKey Goldilocks 3 := mpcMacKey Goldilocks 3 30
+def glT3 : Triple Goldilocks 3 := mpcTriple Goldilocks 3 glK3 31
+def glN3 : Sum Abort (F Goldilocks) :=
+  mpcOpen Goldilocks 3 glK3 (mpcMul Goldilocks 3 glK3 glT3 (mpcShare Goldilocks 3 glK3 32 5) (mpcShare Goldilocks 3 glK3 33 9))
+
+def glK8 : MacKey Goldilocks 8 := mpcMacKey Goldilocks 8 40
+def glT8 : Triple Goldilocks 8 := mpcTriple Goldilocks 8 glK8 41
+def glN8 : Sum Abort (F Goldilocks) :=
+  mpcOpen Goldilocks 8 glK8 (mpcMul Goldilocks 8 glK8 glT8 (mpcShare Goldilocks 8 glK8 42 11) (mpcShare Goldilocks 8 glK8 43 13))
+
+def glBadS : Share Goldilocks 2 := mpcCorrupt Goldilocks 2 glS6
+def glCorrupt : Sum Abort (F Goldilocks) := mpcOpen Goldilocks 2 glK2 glBadS
+def glCorruptMul : Sum Abort (F Goldilocks) := mpcOpen Goldilocks 2 glK2 (mpcMul Goldilocks 2 glK2 glT2a glBadS glS7)
+def glScaleZeroCorrupt : Sum Abort (F Goldilocks) := mpcOpen Goldilocks 2 glK2 (mpcScale Goldilocks 2 (fZero Goldilocks) glBadS)
+
+-- Handling Sum Abort (F p) with either and Path refl laws.
+def bnHandled : F BN254 := either (fun (_ : Abort) => fZero BN254) (fun (v : F BN254) => v) bnMul
+def bnMulLaw : Path (F BN254) bnHandled 42 := refl
+def bnCorruptLaw : Path (Sum Abort (F BN254)) bnCorrupt (inl abort) := refl
+def glCorruptLaw : Path (Sum Abort (F Goldilocks)) glCorruptMul (inl abort) := refl

@@ -1,0 +1,8 @@
+-- S7 U2 REFUSE_LOWER: scalar entry with a residual mpcOpen operation.
+def mk0 : MacKey BN254 2 := mpcMacKey BN254 2 1
+def s0 : Share BN254 2 := mpcShare BN254 2 mk0 2 1
+def s1 : Share BN254 2 := mpcShare BN254 2 mk0 3 2
+def mpcEntry : Flag -> Nat :=
+  fun (f : Flag) =>
+    either (fun (_ : Abort) => 0) (fun (_ : F BN254) => 1)
+      (mpcOpen BN254 2 mk0 (flagIf f s0 s1))

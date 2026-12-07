@@ -1,0 +1,2 @@
+def f : MacKey BN254 2 -> Share BN254 2 -> Sum Abort (F BN254) :=
+  fun (_ : MacKey BN254 2) (_ : Share BN254 2) => inl abort

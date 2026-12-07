@@ -1,0 +1,8 @@
+-- S7 U3 refusal: 17 inputs exceeds FHE_MAX_INPUTS (16) -> FHE_LOWER.
+def tooMany :
+  Ct -> Ct -> Ct -> Ct -> Ct -> Ct -> Ct -> Ct ->
+  Ct -> Ct -> Ct -> Ct -> Ct -> Ct -> Ct -> Ct ->
+  Ct -> Ct :=
+  fun (x0 : Ct) (x1 : Ct) (x2 : Ct) (x3 : Ct) (x4 : Ct) (x5 : Ct) (x6 : Ct) (x7 : Ct)
+      (x8 : Ct) (x9 : Ct) (x10 : Ct) (x11 : Ct) (x12 : Ct) (x13 : Ct) (x14 : Ct) (x15 : Ct)
+      (x16 : Ct) => x0
