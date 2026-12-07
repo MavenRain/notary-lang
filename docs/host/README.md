@@ -2,14 +2,16 @@
 
 This kit compiles a small typed language to a WebAssembly 1.0 module
 that uses multi-value results, to a C99 source file, to a native
-executable or to an ES module (S5).
+executable, to an ES module (S5) or to a static RV64IM ELF64 image for
+SP1 `v6.3.1` (S8).
 One C99 program, `build/langc`, holds the parser, the checker, the
-evaluator, the lowering to a first-order IR and the 4 target writers.
+evaluator, the lowering to a first-order IR and the 5 run target writers
+(plus the circuit, FHE and MPC printers).
 `$(CC)` links it with libtcc; TinyCC builds the other tools.
 
 ## Files
 
-These files make the language, its 4 run targets, its 2 circuit
+These files make the language, its 5 run targets, its 2 circuit
 targets and its FHE and MPC targets:
 
 - the front end: `src/front/`, `src/ir.h`, `src/target.h` and
@@ -23,8 +25,8 @@ targets and its FHE and MPC targets:
   `bytes-order.lang`, `field-roundtrip.lang`, `record-roundtrip.lang` and
   `s4-full-roundtrip.lang`) and its test tool `test/dbtool.c`
 - the target files: `src/wasm.c` and its opcode list `src/wasmop.h`,
-  `src/c99.h` and `src/c99.c`, `src/native.h` and `src/native.c`, and
-  `src/esm.h` and `src/esm.c`
+  `src/c99.h` and `src/c99.c`, `src/native.h` and `src/native.c`,
+  `src/esm.h` and `src/esm.c`, and `src/riscv.h` and `src/riscv.c`
 - the domain and its embed tool: `domain/` and `gen/`
 - the examples: `examples/` (including the 4 S4 examples `words.lang`,
   `field.lang`, `record.lang` and `zk.lang`)
@@ -51,6 +53,8 @@ targets and its FHE and MPC targets:
   `test/mpctool.c` with `test/mpccheck/`, `test/s7checktool.c`,
   `test/fhe-bad/`, `test/mpc-bad/`, `test/fhe-grid/`, `test/mpc-grid/`
   and `test/db/s7-roundtrip.lang`
+- the S8 RISC-V tools and fixtures: `test/rvtool.c`,
+  `test/rvchecktool.c` and `test/rvcheck/expect.txt`
 - the differential files: `test/grid.awk`, `test/run-wasm.mjs` and
   `test/run-esm.mjs`. They run in the gate (see "Gate").
 - the build and gate files: `Makefile`, `test/gate.sh` and `PIN`
@@ -71,10 +75,11 @@ make check-clang
 `build/domain.c`. Then it builds `build/probe/sqlite3-cc.o` with `$(CC)`
 and links `build/langc` with `$(CC)` against `build/probe/sqlite3-cc.o`
 and `$(TCC_HOME)/lib/libtcc.a` (with `-DTCC_LIB_DIR` in `TCC_FLAGS`,
-because `libtcc.a` is Mach-O and a TinyCC link fails). The 12 tools
+because `libtcc.a` is Mach-O and a TinyCC link fails). The 14 tools
 `fronttool`, `pathtool`, `notraptool`, `ubtool`, `esmtool`, `dbtool`,
-`sattool`, `cirtool`, `fhetool`, `mpctool`, `s7checktool` and
-`sqlite-probe` stay on `$(TCC)`. The domain is part of the executable.
+`sattool`, `cirtool`, `fhetool`, `mpctool`, `s7checktool`, `rvtool`,
+`rvchecktool` and `sqlite-probe` stay on `$(TCC)`. The domain is part of
+the executable.
 `check-clang` compiles the same sources with
 `cc -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only`.
 `check` does both steps, then runs `test/gate.sh`.
@@ -115,7 +120,7 @@ build/langc check PROG
 build/langc eval PROG NAME [ARGS...]
 build/langc ir PROG
 build/langc abi PROG
-build/langc build PROG {-o OUT [--runtime] | --c99 OUT | --esm OUT | --native OUT | --plonkish OUT | --air OUT | --fhe OUT | --mpc OUT}
+build/langc build PROG {-o OUT [--runtime] | --c99 OUT | --esm OUT | --native OUT | --plonkish OUT | --air OUT | --fhe OUT | --mpc OUT | --riscv OUT}
 build/langc [--db PATH] add PROG
 build/langc [--db PATH] export DIR
 build/langc [--db PATH] rename OLD NEW
@@ -135,8 +140,9 @@ PATH`, default `notary.db` in the current directory). The README section
   source file (`--c99 OUT`), a native executable (`--native OUT`), an
   ES module (`--esm OUT`), a PLONKish circuit (`--plonkish OUT`, BN254
   relations only), an AIR (`--air OUT`, Goldilocks relations only), an
-  FHE op graph (`--fhe OUT`) or an MPC circuit (`--mpc OUT`). A
-  circuit target writes one JSON file with the circuit and the witness
+  FHE op graph (`--fhe OUT`), an MPC circuit (`--mpc OUT`) or a static
+  RV64IM ELF64 image for SP1 `v6.3.1` (commit `6a674dddf`, `--riscv OUT`).
+  A circuit target writes one JSON file with the circuit and the witness
   of each `zkProve` definition, after the E-4 check (`SPEC.md` section
   7). A refusal has one of the codes `CIRCUIT_ENTRY`, `CIRCUIT_FIELD`,
   `CIRCUIT_LOWER`, `CIRCUIT_UNCONSTRAINED` and `CIRCUIT_UNSAT`. `--fhe`
@@ -146,7 +152,10 @@ PATH`, default `notary.db` in the current directory). The README section
   `--mpc` writes one JSON file with the circuit and the witness rows of
   each function to `Sum Abort (F p)`, after the E-6 check. An `--mpc`
   refusal has one of the codes `MPC_ENTRY`, `MPC_LOWER`, `MPC_PARTIES`
-  and `MPC_CHECK`. On Wasm, `--runtime` gives the same bytes.
+  and `MPC_CHECK`. `--riscv` writes an RV64IM ELF64 image from the same
+  no-trap IR and unlinks `OUT` on failure; its writer refusal codes are
+  `RISCV_DEPTH`, `RISCV_LIMIT` and `REFUSE_LOWER` (plus `OOM` and `IO`).
+  On Wasm, `--runtime` gives the same bytes.
   Passing two targets or an unknown flag gives a usage error (exit 2).
 
 The exit status is 0 for success, 1 for a refused program and 2 for a
@@ -228,9 +237,23 @@ The S5 targets enforce the same no-trap contract:
   where a Flag `> 1n` gives `[1n, 0n]`, and no `throw`. `test/esmtool.c`
   (`build/esmtool`) scans each generated module for `throw` and other
   banned forms.
+- RISC-V zkVM ELF (`src/riscv.c`): writes a static RV64IM ELF64 image
+  for SP1 `v6.3.1` (commit `6a674dddf`) with 4 program headers (`.text`,
+  `.rodata`, `.bss`, `NOTARY` `PT_NOTE`), the hint page (one 4 KiB page
+  above `.bss`, in no `PT_LOAD` segment) and the 6 pinned SP1 syscalls
+  (`HALT`, `WRITE` on fd 13 for the 16 public-value bytes, `COMMIT`,
+  `COMMIT_DEFERRED_PROOFS`, `HINT_LEN`, `HINT_READ`), with status 0 (a
+  result, with its value), 1 (`Refused`, a `Flag` word above 1; the value
+  is 0) or 2 (a bad host call: a bad hint length or a bad entry index;
+  the value is 0). `test/rvtool.c` (`build/rvtool`) checks the SP1 ELF
+  layout and an allowlist of 30 instruction forms: the 29 forms that the
+  writer emits and `bltu`, plus the `ecall` prefix check, and runs the
+  guest with SHA-256 `COMMIT` and `HALT(0)` verification.
+  `test/rvchecktool.c` (`build/rvchecktool`) gives 28 check rows of the
+  writer.
 
 The differential row runs each case across `wasm`, `c99-cc`, `c99-tcc`,
-`c99-ubsan`, `native` and `esm` and compares every result with
+`c99-ubsan`, `native`, `esm` and `riscv` and compares every result with
 `langc eval`. A trap, throw, signal or non-zero exit fails the gate.
 
 The lowering lowers a value one time in a block. The blocks in that
@@ -295,7 +318,8 @@ how to replace the sample domain.
 | `native: 44 built` | all 44 modules build native executables in process via `--native` (libtcc) |
 | `esm: 44 modules` | all 44 modules emit ES modules (`--esm`) |
 | `esm modules: 44 checked` | `build/esmtool` accepts all 44 generated ES modules |
-| `differential: 2001 cases x 4 targets, 0 mismatches` | `langc eval` and all 6 columns (`wasm`, `c99-cc`, `c99-tcc`, `c99-ubsan`, `native`, `esm`) agree on every grid case; a trap, throw, signal or non-zero exit fails |
+| `riscv: 44 modules checked` | `build/rvtool --check` accepts all 44 generated RV64IM ELF64 images (SP1 layout, 30-form allowlist and `ecall` prefix check) |
+| `differential: 2001 cases x 5 targets, 0 mismatches` | `langc eval` and all 7 columns (`wasm`, `c99-cc`, `c99-tcc`, `c99-ubsan`, `native`, `esm`, `riscv`) agree on every grid case; a trap, throw, signal or non-zero exit fails |
 | `ub bad rows: 21 checked` | `build/ubtool` refuses each of the 21 bad C99 fixtures in `test/ub/bad/` with its message in `test/ub/bad/expect.txt` |
 | `esm bad rows: 13 checked` | `build/esmtool` refuses each of the 13 bad ES module fixtures in `test/esm/bad/` with its message in `test/esm/bad/expect.txt` |
 | `sqlite: PROBE OK sqlite 3.54.1 tables 5 defs 1 foreign_keys 0` | `build/probe/sqlite-probe` makes the schema in a fresh file, writes and reads one `defs` row; the S1 baseline (`foreign_keys 0`) |
@@ -322,6 +346,11 @@ how to replace the sample domain.
 | `mpc grid: 39 cases x 2 fields, 0 mismatches` | for each case of `test/mpc-grid/cases.txt` and each of the 2 fields, `langc eval` and `build/mpctool --eval` on the `--mpc` JSON of `examples/mpc-circuit.lang` give the same result |
 | `s7 bytes: 2 outputs pinned, 0 mismatches` | a second build gives the same bytes, and the SHA-256 hash of each of the 2 JSON outputs is the pinned hash (deterministic printers) |
 | `s7 check rows: 44 checked` | `build/s7checktool` gives each of 44 negative E-5 and E-6 rows (13 FHE and 31 MPC) to `fhe_check` or `mpc_check`, which refuses each |
+| `riscv emit: 44 modules` | all 44 modules emit static RV64IM ELF64 images (`--riscv`) |
+| `riscv refusals: 7 checked` | `--riscv` refuses S4 and S7 operations (`REFUSE_LOWER`), multi-target and `--runtime` flags (`USAGE`), and unlinks `OUT` on failure |
+| `riscv bytes: 2 outputs pinned, 0 mismatches` | a second build gives the same bytes, and the SHA-256 hashes of `natops.elf` and `algebra.elf` match their pins (deterministic writer) |
+| `riscv bad rows: 71 checked` | `build/rvtool` refuses all 63 byte-patched rows of `test/rvcheck/expect.txt`, 2 non-ELF or short-file inputs (`RV_ELF`), and 6 `USAGE` rows |
+| `riscv check rows: 28 checked` | `build/rvchecktool` gives 28 check rows of the writer (`src/riscv.c`) and passes each |
 | `gate: 0 failures` | the sum of all failures of `test/gate.sh` |
 | `review regressions: passed` | `test/review.sh` passes |
 | `domain regressions: passed` | `build/fronttool` (the domain declaration rows) passes |
@@ -333,7 +362,7 @@ on `test/ir/s4-op.lang` for each target, the `BUILD_TCC` fault row, and
 the absence of em-dashes and en-dashes outside `design/DESIGN.md`. It
 checks memory 0 of the modules of `test/ir/natops.lang` and
 `examples/functions.lang` (0 heap words): 1 page, minimum = maximum.
-Across all 6 execution columns, `pick 2 4 9` prints `Refused` (exit 0 in
+Across all 7 execution columns, `pick 2 4 9` prints `Refused` (exit 0 in
 `langc eval`), and `fits` `addOr 18446744073709551616 1` gives `1`.
 An argument that is not a number stays `EVAL_ARGS` (`pick 2 x 9`). The doc
 check of lang-template (`perl bin/doc-check.pl` with this repository as
@@ -344,10 +373,10 @@ A bare slice tag in this file or in a ported source comment, such as
 `(S3)` in `src/ir.h`, names a slice of the source lineage (rampart-lang),
 not a slice of `docs/PLAN.md`.
 
-The differential grid runs across all 4 targets (`wasm`, `c99-cc`,
-`c99-tcc`, `c99-ubsan`, `native`, `esm`). `test/grid.awk` makes cases from
-each module's IR; every target column and `langc eval` must agree on every
-result.
+The differential grid runs across all 5 targets (`wasm`, `c99-cc`,
+`c99-tcc`, `c99-ubsan`, `native`, `esm`, `riscv`). `test/grid.awk` makes
+cases from each module's IR; every target column and `langc eval` must
+agree on every result.
 
 ## Known limits
 
@@ -358,16 +387,17 @@ result.
   declared type.
 - A definition with a `List`, `Prod` or other non-scalar result is not an
   entry. `ir` and `abi` skip it.
-- `langc eval` stops after 20000000 steps (`EVAL_FUEL`). The 4 compiled
-  targets have no step limit, so a large loop count can run on a target
-  and stop in `eval`. The grid of `test/grid.awk` uses large values only
-  for entries with no loop.
+- `langc eval` stops after 20000000 steps (`EVAL_FUEL`). The Wasm, C99,
+  native and ES module targets have no step limit, and `build/rvtool` has
+  a host fuel limit (`RV_FUEL_MAX = 20000000`), so a large loop count can
+  run on a native target and stop in `eval` or `rvtool`. The grid of
+  `test/grid.awk` uses large values only for entries with no loop.
 - The arena of `langc` stops at 1 GiB. Each target uses a fixed static
   heap sized to the largest heap bound of an entry (on Wasm, memory
   minimum = maximum = the pages of that bound, at least 1 page). An entry
   with no static heap bound refuses (`REFUSE_LOWER`,
   `test/ir/spine.lang`), and S4 base types refuse lowering
-  (`REFUSE_LOWER`, `test/ir/s4-op.lang`) on all 4 run targets. The S7 FHE and
+  (`REFUSE_LOWER`, `test/ir/s4-op.lang`) on all 5 run targets. The S7 FHE and
   MPC operations refuse in the same way (`test/ir/fhe.lang`,
   `test/ir/mpc.lang`); their targets are `--fhe` and `--mpc`.
 - Source files are at most 1 MiB. `Nat` literals are at most
@@ -385,3 +415,11 @@ result.
   holds at most 1024 graphs or circuits, with at most 64 witness rows
   for each. The evaluators are plain models: the host has no lattice
   arithmetic and no network protocol.
+- The RISC-V target (`--riscv OUT`) limits are `RV_DEPTH_MAX = 200`
+  (`RISCV_DEPTH`), `RV_LOCALS_MAX = 255`, `RV_INST_MAX = 1 << 22`,
+  `RV_JAL_RANGE = 1 << 18` and `IR_HEAP_WORDS_MAX = 1 << 27`
+  (`RISCV_LIMIT`), with the hint page (one 4 KiB page above `.bss`, in no
+  `PT_LOAD` segment) and `build/rvtool` limits (`RV_FUEL_MAX = 20000000`,
+  1 MiB stack, 256 MiB segment load cap). O13 limits: the sources of the
+  crates `elf` 0.7.4 and `rrs-succinct` 0.2.0 are not on disk, and there
+  is no end-to-end SP1 prover run.

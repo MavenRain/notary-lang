@@ -167,11 +167,12 @@ stays as recorded below.
 Status 2026-12-04 (S5): Q-S5-1 to Q-S5-4 are ruled. S5 adds the C99
 (`--c99`), native via in-process libtcc (`--native`) and ES module
 (`--esm`) targets alongside Wasm (`-o`), with `build/ubtool`,
-`build/esmtool`, clang UBSan and the 4-way differential grid (2001 cases
-x 4 targets, 0 mismatches). `build/langc` links with `$(CC)` against
-`build/probe/sqlite3-cc.o` and `libtcc.a`; the 7 tools stay on `$(TCC)`.
-27 of 27 non-equivalent S5 mutants are killed (1 equivalent, `M1`). The
-S1 probe baseline stays as recorded below.
+`build/esmtool`, clang UBSan and the 5-way differential grid (2001 cases
+x 5 targets, 0 mismatches, extended with RISC-V in S8). `build/langc`
+links with `$(CC)` against `build/probe/sqlite3-cc.o` and `libtcc.a`;
+the 7 tools stay on `$(TCC)`. 27 of 27 non-equivalent S5 mutants are
+killed (1 equivalent, `M1`). The S1 probe baseline stays as recorded
+below.
 
 Status 2026-12-05 (S6): Q-S6-0 to Q-S6-4 are ruled. S6 adds the PLONKish
 (`--plonkish`, BN254) and AIR (`--air`, Goldilocks) circuit printers of
@@ -185,6 +186,15 @@ graph (`--fhe`, `tfhe-128-bin-v1`) and MPC circuit (`--mpc`, SPDZ over
 BN254 or Goldilocks) printers, the in-process E-5 and E-6 checks and the
 tools `build/fhetool`, `build/mpctool` and `build/s7checktool`; the 12
 tools stay on `$(TCC)`. 19 of 19 S7 mutants are killed. The S1 probe
+baseline stays as recorded below.
+
+Status 2026-12-07 (S8): Q-S1-13 and `SPEC.md` O13 are closed. S8 adds
+the RISC-V zkVM ELF target (`--riscv OUT`, a static RV64IM ELF64 image
+for SP1 `v6.3.1`, commit `6a674dddf`), the E-7 check (`build/rvtool`)
+and the 28 writer check rows (`build/rvchecktool`), extending the
+differential grid to 5 targets (2001 cases x 5 targets, 0 mismatches);
+the 14 tools stay on `$(TCC)`. Each of the 24 mutants of the S8 kill
+suite turns a row red (24 of 24 killed, 0 survived). The S1 probe
 baseline stays as recorded below.
 
 1. A program is one file, and the driver takes one path (section 2). From

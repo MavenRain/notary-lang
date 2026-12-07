@@ -1,9 +1,11 @@
 /* The langc command line. SHARED by the tcc kits.
    Exit 0: ok. Exit 1: the program is refused. Exit 2: usage or IO. */
+#define _POSIX_C_SOURCE 200809L
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "c99.h"
 #include "cir.h"
@@ -19,6 +21,7 @@
 #include "air.h"
 #include "fhe.h"
 #include "mpc.h"
+#include "riscv.h"
 #include "target.h"
 
 #define ARENA_LIMIT_BYTES ((size_t)1 << 30)
@@ -45,6 +48,7 @@ typedef enum {
   BUILD_AIR,
   BUILD_FHE,
   BUILD_MPC,
+  BUILD_RISCV,
 } BuildTarget;
 
 typedef struct {
@@ -87,6 +91,7 @@ static const struct {
   {"--air", BUILD_AIR},
   {"--fhe", BUILD_FHE},
   {"--mpc", BUILD_MPC},
+  {"--riscv", BUILD_RISCV},
 };
 
 static int usage(FILE *err) {
@@ -94,7 +99,7 @@ static int usage(FILE *err) {
         "       langc [--kit] eval PROG NAME [ARGS...]\n"
         "       langc [--kit] ir PROG\n"
         "       langc [--kit] abi PROG\n"
-        "       langc [--kit] build PROG {-o OUT [--runtime] | --c99 OUT | --esm OUT | --native OUT | --plonkish OUT | --air OUT | --fhe OUT | --mpc OUT}\n"
+        "       langc [--kit] build PROG {-o OUT [--runtime] | --c99 OUT | --esm OUT | --native OUT | --plonkish OUT | --air OUT | --fhe OUT | --mpc OUT | --riscv OUT}\n"
         "       langc [--kit] [--db PATH] add PROG\n"
         "       langc [--db PATH] export DIR\n"
         "       langc [--db PATH] rename OLD NEW\n"
@@ -146,7 +151,7 @@ static int parse_build_options(int argc, char **argv, Options *opt, Diag *diag) 
     return diag_fail(diag, "USAGE", NULL, "unknown build argument '%s'", argv[i]);
   }
   if (opt->target == BUILD_NONE) {
-    return diag_fail(diag, "USAGE", NULL, "build takes one of -o OUT, --c99 OUT, --esm OUT, --native OUT, --plonkish OUT, --air OUT, --fhe OUT and --mpc OUT");
+    return diag_fail(diag, "USAGE", NULL, "build takes one of -o OUT, --c99 OUT, --esm OUT, --native OUT, --plonkish OUT, --air OUT, --fhe OUT, --mpc OUT and --riscv OUT");
   }
   if (opt->runtime && opt->target != BUILD_WASM) {
     return diag_fail(diag, "USAGE", NULL, "--runtime is valid only with -o OUT");
@@ -203,6 +208,41 @@ static int read_source(Arena *arena, const char *path, char **out, size_t *len, 
 }
 
 /* Lowers the entries, then runs the ir, abi or build command. */
+static int build_riscv(const IrProgram *prog, const char *path, Diag *diag) {
+  static const char suffix[] = ".notary-riscv.XXXXXX";
+  const char *slash = strrchr(path, '/');
+  size_t dir_len = slash == NULL ? 0u : (size_t)(slash - path) + 1u;
+  char *temp = malloc(dir_len + sizeof suffix);
+  FILE *out;
+  int fd;
+  int ok;
+
+  if (temp == NULL) return diag_fail(diag, "OOM", NULL, "out of memory") + 1;
+  memcpy(temp, path, dir_len);
+  memcpy(temp + dir_len, suffix, sizeof suffix);
+  fd = mkstemp(temp);
+  if (fd < 0) {
+    free(temp);
+    return diag_fail(diag, "IO", NULL, "cannot write '%s'", path) + 1;
+  }
+  out = fdopen(fd, "wb");
+  if (out == NULL) {
+    close(fd);
+    ok = diag_fail(diag, "IO", NULL, "cannot write '%s'", path);
+  } else {
+    ok = riscv_write(prog, out, stderr);
+    if (fclose(out) != 0 && ok) {
+      ok = diag_fail(diag, "IO", NULL, "cannot close '%s'", path);
+    }
+  }
+  if (ok && rename(temp, path) != 0) {
+    ok = diag_fail(diag, "IO", NULL, "cannot replace '%s'", path);
+  }
+  if (!ok) unlink(temp);
+  free(temp);
+  return ok ? 0 : 1;
+}
+
 static int run_target(const Options *opt, Machine *machine, Diag *diag) {
   IrProgram prog;
   FILE *out;
@@ -277,6 +317,8 @@ static int run_target(const Options *opt, Machine *machine, Diag *diag) {
       return fclose(out) == 0 && ok ? 0 : 1;
     case BUILD_NATIVE:
       return native_write(&prog, opt->out_path, stderr) ? 0 : 1;
+    case BUILD_RISCV:
+      return build_riscv(&prog, opt->out_path, diag);
     case BUILD_PLONKISH:
     case BUILD_AIR:
     case BUILD_FHE:

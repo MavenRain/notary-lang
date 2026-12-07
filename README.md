@@ -9,12 +9,16 @@ Each definition has the hash of its syntax tree as its key. Text files are
 an input format and an export view.
 
 It comes from lang-template with the tcc-wasm host (TinyCC). Status:
-slices S1 to S7 of `docs/PLAN.md` section 9 are complete
+slices S1 to S8 of `docs/PLAN.md` section 9 are complete
 (`docs/STATUS.md`). `langc build` writes Wasm, C99, a native executable,
 an ES module, a PLONKish circuit (`--plonkish`, BN254), an AIR
-(`--air`, Goldilocks), an FHE op graph (`--fhe`, TFHE) or an MPC
-circuit (`--mpc`, SPDZ over BN254 or Goldilocks). `docs/PLAN.md` holds the rulings, the slices and
-the open questions.
+(`--air`, Goldilocks), an FHE op graph (`--fhe`, TFHE), an MPC
+circuit (`--mpc`, SPDZ over BN254 or Goldilocks) or a static RV64IM ELF64
+image for SP1 `v6.3.1` (commit `6a674dddf`, `--riscv OUT`). The 5-way
+differential grid checks 2001 cases x 5 targets with 0 mismatches, and
+`build/rvtool` and `build/rvchecktool` check the E-7 allowlist and writer
+invariants (44 modules, 71 bad rows, 28 check rows, 2 pinned outputs).
+`docs/PLAN.md` holds the rulings, the slices and the open questions.
 
 ## When to use notary-lang (draft)
 
@@ -42,6 +46,11 @@ the open questions.
   E-5 check and the `--fhe` printer (S7).
 - `src/mpc.h`, `src/front/mpc.c` and `src/mpc.c`: the MPC circuit, the
   E-6 check and the `--mpc` printer (S7).
+- `src/riscv.h` and `src/riscv.c`: the `--riscv OUT` writer for a static
+  RV64IM ELF64 image for SP1 `v6.3.1` (S8).
+- `test/rvtool.c` (`build/rvtool`), `test/rvchecktool.c`
+  (`build/rvchecktool`) and `test/rvcheck/expect.txt`: the E-7 checker
+  and runner, the 28 writer check rows and the 63 bad-input rows (S8).
 
 ## Codebase verbs
 

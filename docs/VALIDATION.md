@@ -1,18 +1,19 @@
 # Validation
 
-Date: 2026-12-06. Tools (`PIN`): `tcc 0.9.28rc 2026-09-04 mob@0fb54300`
+Date: 2026-12-07. Tools (`PIN`): `tcc 0.9.28rc 2026-09-04 mob@0fb54300`
 (AArch64 Darwin), `node v23.10.0`, `wasm-validate` and `wasm-objdump
 1.0.39`, SQLite `3.54.1`. Host executable: `build/langc` on base commit
-`85f7d1c` (`S6: add PLONKish and AIR circuit printers and E-4 check`,
-tree `0c6eca30aeb1`) with S7 staged.
+`a4bd24d` (`S7: add FHE op graph and MPC SPDZ circuit targets and E-5/E-6 checks`,
+tree `d11885637e29`) with S8 staged.
 
-`make check` (run through `sh notary-lang-work/s7/gate.sh stage`) passes:
+`make check` (run through `sh notary-lang-work/s8/gate.sh stage`) passes:
 it links `build/langc` with `$(CC)`, `build/probe/sqlite3-cc.o` and
 `libtcc.a`, builds `build/fronttool`, `build/pathtool`,
 `build/notraptool`, `build/ubtool`, `build/esmtool`, `build/dbtool`,
 `build/sattool`, `build/cirtool`, `build/fhetool`, `build/mpctool`,
-`build/s7checktool` and `build/probe/sqlite-probe` with
-TinyCC (`-std=c99 -Wall -Werror`), checks all C sources in 13 groups
+`build/s7checktool`, `build/rvtool`, `build/rvchecktool` and
+`build/probe/sqlite-probe` with
+TinyCC (`-std=c99 -Wall -Werror`), checks all C sources in 15 groups
 with `cc -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only`,
 and runs `test/gate.sh`, `test/review.sh`,
 `build/fronttool` and `build/pathtool` with zero failures (`examples:
@@ -21,8 +22,9 @@ and runs `test/gate.sh`, `test/review.sh`,
 8`, `ir lowerings: 2`, `notrap modules: 4`, `notrap bad rows: 9`, `spine
 evals: 10`, `wasm: 44`, `c99: 44 modules built`, `ub modules: 44
 checked`, `ubsan: 44 modules, 0 reports`, `native: 44 built`, `esm: 44
-modules`, `esm modules: 44 checked`, `differential: 2001 cases x 4
-targets, 0 mismatches`, `ub bad rows: 21 checked`, `esm bad rows: 13
+modules`, `esm modules: 44 checked`, `riscv: 44 modules checked`,
+`differential: 2001 cases x 5 targets, 0 mismatches`, `ub bad rows: 21
+checked`, `esm bad rows: 13
 checked`, `sqlite: PROBE OK`, `db rows: 22`, `circuit lowerings: 2`,
 `circuit refusals: 18`, `plonkish: 6 circuits, 6 witnesses ok`, `sat bad
 rows: 14`, `air: 6 circuits, 6 witnesses ok`, `air bad rows: 15`,
@@ -33,7 +35,10 @@ outputs pinned, 0 mismatches`, `cir unsat rows: 8`, `fhe lowerings: 1`,
 bad rows: 25`, `fhe grid: 38 cases, 0 mismatches`, `mpc lowerings: 1`,
 `mpc refusals: 19`, `mpc circuits: 32 circuits, 288 plain evals ok`,
 `mpc bad rows: 48`, `mpc grid: 39 cases x 2 fields, 0 mismatches`, `s7
-bytes: 2 outputs pinned, 0 mismatches`, `s7 check rows: 44`, `gate: 0
+bytes: 2 outputs pinned, 0 mismatches`, `s7 check rows: 44`, `riscv
+emit: 44 modules`, `riscv refusals: 7 checked`, `riscv bytes: 2 outputs
+pinned, 0 mismatches`, `riscv bad rows: 71 checked`, `riscv check rows:
+28 checked`, `gate: 0
 failures`,
 plus 27 smoke rows with 0 failures).
 
@@ -123,10 +128,10 @@ The S5 targets add `src/c99.c`, `src/native.c`, `src/esm.c`,
 - ES module (`src/esm.c`): 44 modules. `build/esmtool` checks the 44
   modules and refuses the 13 bad rows of `test/esm/bad/`.
   `test/run-esm.mjs` runs each module on the grid.
-- The 4-way differential grid: `2001 cases x 4 targets, 0 mismatches`
-  over the 6 columns (`wasm`, `c99-cc`, `c99-tcc`, `c99-ubsan`, `native`,
-  `esm`). A trap, a `throw`, a signal or a nonzero exit fails a row.
-- Boundary rows on all 6 columns: `entries` `pick 2 4 9` gives `Refused`
+- The 5-way differential grid: `2001 cases x 5 targets, 0 mismatches`
+  over the 7 columns (`wasm`, `c99-cc`, `c99-tcc`, `c99-ubsan`, `native`,
+  `esm`, `riscv`). A trap, a `throw`, a signal or a nonzero exit fails a row.
+- Boundary rows on all 7 columns: `entries` `pick 2 4 9` gives `Refused`
   (a `Flag` argument of 2), and `fits` `addOr 18446744073709551616 1`
   gives 1 (an argument of 2^64 wraps to 0).
 - The S4 `REFUSE_LOWER` row for each target (`test/ir/s4-op.lang`): rc 1
@@ -217,3 +222,56 @@ turned at least one gate row red (19 of 19 killed, 0 survived). `P8`
 survived the first run; the fixtures
 `test/mpccheck/bad-check-fe-bn254-p.json` and
 `test/mpccheck/bad-check-fe-gl-p.json` now catch it.
+
+The S8 RISC-V zkVM ELF target adds `src/riscv.h`, `src/riscv.c`,
+`test/rvtool.c`, `test/rvchecktool.c` and `test/rvcheck/expect.txt`.
+They check:
+- Emit and E-7 check: `langc build PROG --riscv OUT` writes a static
+  RV64IM ELF64 image for SP1 `v6.3.1` (commit `6a674dddf`) for all 44
+  modules (`riscv emit: 44 modules`, `riscv: 44 modules checked`), with
+  4 program headers (`.text`, `.rodata` holding the 288 B SHA-256
+  constants, `.bss` holding the 16 public-value bytes, `SHA_W` and heap,
+  and the `NOTARY` `PT_NOTE` entry table), the hint page (one 4 KiB page
+  above `.bss`, in no `PT_LOAD` segment) and the 6 pinned SP1 syscalls
+  (`HALT`, `WRITE` on fd 13, `COMMIT`, `COMMIT_DEFERRED_PROOFS`,
+  `HINT_LEN`, `HINT_READ`). Status is 0 (a result, with its value), 1
+  (`Refused`, a `Flag` word above 1; the value is 0) or 2 (a bad host
+  call: a bad hint length or a bad entry index; the value is 0).
+- `build/rvtool` (`--check`, `--run`, `--no-hint`, `--raw-hint HEX`,
+  built with TinyCC): validates the SP1 ELF layout and an allowlist of
+  30 instruction forms: the 29 forms that the writer emits and `bltu`,
+  plus the `ecall` prefix check, and runs the 5th target column
+  (`riscv`) of the 5-way differential grid (`2001 cases x 5 targets, 0
+  mismatches`) with `RV_FUEL_MAX = 20000000`, a 1 MiB stack, a 256 MiB
+  segment load cap, the hint page guard (rejecting `HINT_READ` into
+  `.bss` and enforcing 8-byte alignment plus 8 trailing guard bytes) and
+  SHA-256 `COMMIT` plus `HALT(0)` verification. Diagnostic codes:
+  `RV_ELF`, `RV_OPCODE`, `RV_ECALL`, `RV_MEM`, `RV_FUEL`, `RV_COMMIT`,
+  `RV_EXIT` (exit 1) and `USAGE` (exit 2).
+- Refusals: `riscv refusals: 7 checked` (including S4 and S7
+  `REFUSE_LOWER`, multi-target and `--runtime` `USAGE`, and unlink of
+  `OUT` on failure).
+- Deterministic output: `riscv bytes: 2 outputs pinned, 0 mismatches`.
+  `test/ir/natops.lang --riscv` (`natops.elf`, 8656 bytes, 683 words)
+  has SHA-256
+  `15f856fc270d2c4511091f0cc3053752edd077a8fde8b333f19a27f45efdf4bc`,
+  and `examples/algebra.lang --riscv` (`algebra.elf`, 8508 bytes, 237
+  words) has
+  `53d09200bf9e206cfcf0b06041921c5f0fca6062a602a8f2e64909d4f9e8a669`.
+- Negative E-7 and writer rows: `riscv bad rows: 71 checked` (63
+  byte-patched rows in `test/rvcheck/expect.txt`, 2 non-ELF and
+  short-file checks, and 6 `USAGE` rows). `build/rvchecktool` (built
+  with TinyCC) gives 28 check rows of the writer (`riscv check rows: 28
+  checked`).
+- SP1 `v6.3.1` (`6a674dddf`) primary-source cross-check
+  (`notary-lang-work/s8/u5-sp1-check.md`): the SP1 loader check H2 is
+  ACCEPTED (`elf.rs:320-324`). M1 (`HINT_READ` into `.bss`), M1b (8
+  trailing guard bytes for SP1 `minimal/hint.rs:41` on the hint page)
+  and M2a..c (`rvtool` alignment, `t0` and `--no-hint`) are fixed in U5.
+  Limits: the sources of the crates `elf` 0.7.4 and `rrs-succinct` 0.2.0
+  are not on disk, and there is no end-to-end SP1 prover run.
+
+U5 mutation testing (`notary-lang-work/s8/u5-mutants.md`) ran baseline
+`m0 PASS` and 24 mutants across `src/riscv.c`, `test/rvtool.c` and
+`test/rvchecktool.c`. Each of the 24 mutants of the S8 kill suite turns
+a row red (24/24 KILLED, 0 SURVIVED).

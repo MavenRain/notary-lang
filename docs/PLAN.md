@@ -94,7 +94,8 @@ The S1 rulings (USER 2026-11-30; the labels are verbatim in
   proof. Q-S9-1 fixes the scorer size bound and whether the proof also
   covers the selection and the commit gate.
 - Q-S1-13. "SP1". (b): the ELF writer targets the SP1 zkVM: its RISC-V ISA
-  and its syscall set, at the SP1 release that S8 pins.
+  and its syscall set, at the SP1 release that S8 pins. CLOSED 2026-12-07
+  (S8, `SPEC.md` O13): SP1 `v6.3.1` (commit `6a674dddf`), RV64IM ELF64.
 - Q-S1-14. "Defaults for now (Recommended)". (a): until the USER supplies
   the prices, the payee address, the facilitator, the entity and the
   channels, the account-wide `MavenRain/.github/FUNDING.yml` applies. The
@@ -130,7 +131,7 @@ R1 also applies to each new target and each new base type (reading):
 | E-4 | An unsatisfiable circuit for a well-typed input | Witness generation is total. The checker proves that each constraint holds for the witness of each well-typed input (the constraint obligation of Q-S1-6). |
 | E-5 | FHE decryption failure from noise growth | TFHE (Q-S1-8): a bootstrap follows each binary gate, so the noise never grows past one gate. The parameter set is fixed, and the checker proves the one-gate noise bound for it. |
 | E-6 | MPC abort (a party leaves or cheats) | Abort is a typed result (`Abort`), not a failure. SPDZ (Q-S1-9) detects a bad MAC but does not name the party. |
-| E-7 | A trap in the zkVM guest | The ELF comes from the same no-trap IR. The guest has no `ecall` except the SP1 syscalls that the IR emits (Q-S1-13). |
+| E-7 | A trap in the zkVM guest | The ELF comes from the same no-trap IR. The guest has no `ecall` except the 6 pinned SP1 syscalls (`HALT`, `WRITE`, `COMMIT`, `COMMIT_DEFERRED_PROOFS`, `HINT_LEN`, `HINT_READ`), checked by `build/rvtool` against an allowlist of 30 instruction forms: the 29 forms that the writer emits and `bltu` (Q-S1-13, S8). |
 | E-8 | Out of memory in the LLM or the genetic algorithm | The model size (3 GB at most) and the population size are static. The checker proves a peak memory bound for each entry. |
 | E-9 | Divergence (a loop that does not end) | Recursion is structural only. Each genetic algorithm run has a fixed number of generations. |
 
@@ -292,7 +293,7 @@ turns a gate row red (14 of 14 killed).
 | C99 | portable source, unsigned fixed-width words, no UB | UB scan; `cc -std=c99 -Wall -Werror` and tcc both build it |
 | ES module | `BigInt` words, no `throw` | node gives the same results as Wasm on the grid |
 | PLONKish, AIR | one constraint IR, two printers (columns, gates, copy constraints, lookups; trace and transition constraints) | the witness of each grid case satisfies each constraint |
-| RISC-V zkVM ELF | RISC-V ELF writer in C for SP1 (Q-S1-13: the ISA and the syscall set of the SP1 release that S8 pins) | a RISC-V emulator gives the eval results |
+| RISC-V zkVM ELF | static RV64IM ELF64 image for SP1 `v6.3.1` (commit `6a674dddf`, `--riscv OUT`, Q-S1-13 closed in S8) | `build/rvtool` checks the E-7 allowlist and runs the guest on the 5-way grid; `build/rvchecktool` runs 28 check rows |
 | FHE op graph | a DAG of TFHE operations, with bootstraps after binary gates | a plain evaluator of the graph gives the eval results |
 | MPC circuit | an arithmetic SPDZ circuit over `F p`, with a Bristol Fashion section for the boolean sub-parts (section 10 Q-S7-2 (a)) | a plain evaluator of the circuit gives the eval results |
 
@@ -336,6 +337,22 @@ the `notary-mpc` v1 JSON and the codes `FHE_ENTRY`, `FHE_LOWER`,
 C tools `build/fhetool`, `build/mpctool` and `build/s7checktool`. S7
 mutants (`notary-lang-work/s7/u5-mutants.md`): 19 KILLED, 0 SURVIVED.
 
+S8 (SP1 `v6.3.1`, commit `6a674dddf`, closing Q-S1-13 and `SPEC.md` O13):
+`langc build PROG --riscv OUT` writes a static RV64IM ELF64 image from
+the same no-trap IR (S4 and S7 ops stay `REFUSE_LOWER`), with 4 program
+headers (`.text`, `.rodata` holding the 288 B SHA-256 constants, `.bss`,
+and `NOTARY` `PT_NOTE`), the hint page (one 4 KiB page above `.bss`, in
+no `PT_LOAD` segment), the 6 pinned SP1 syscalls and status 0/1/2 (H1).
+`build/rvtool` checks the SP1 ELF layout and an allowlist of 30
+instruction forms: the 29 forms that the writer emits and `bltu`, plus
+the `ecall` prefix check, and runs the 5th target column (`riscv`) of
+the differential grid (`2001 cases x 5 targets, 0 mismatches`).
+`build/rvchecktool` gives 28 check rows of the writer. Limits: the
+sources of the crates `elf` 0.7.4 and `rrs-succinct` 0.2.0 are not on
+disk, and there is no end-to-end SP1 prover run (open items H1, H2, H3
+and O1 are in `docs/STATUS.md`). S8 mutants
+(`notary-lang-work/s8/u5-mutants.md`): 24 KILLED, 0 SURVIVED.
+
 ## 8. The agent surface
 
 | Item | Place |
@@ -363,12 +380,12 @@ mutants (`notary-lang-work/s7/u5-mutants.md`): 19 KILLED, 0 SURVIVED.
 | S5 | Wasm with no trap, then C99, native and the ES module | opcode and UB scans; 4-way differential grid, 0 mismatches |
 | S6 | PLONKish and AIR printers; the constraint obligation (E-4) | each grid witness satisfies each constraint |
 | S7 | FHE types and the op graph (E-5); MPC shares and circuit output (E-6, Q-S7-2) | plain evaluators agree with eval |
-| S8 | The RISC-V zkVM ELF | the emulator agrees with eval |
+| S8 | The RISC-V zkVM ELF (`--riscv OUT`, SP1 `v6.3.1`, E-7) | `build/rvtool` checks the E-7 allowlist and agrees with eval on the 5-way grid; `build/rvchecktool` runs 28 check rows |
 | S9 | Governance: `Model`, the C inference engine, the genetic algorithm, `GovProof` (E-8) | a seeded run repeats bit for bit; a bad amendment refuses |
 | S10 | `fmt`, `check --json`, `query`, `mcp`, `SKILL.md`, `AGENTS.md`, the README table, `docs/TOKENS.md` | `fmt` fixed point; MCP calls answer; the token table is reproducible |
 | S11 | Discovery and funding files, the OpenAPI description, the x402 endpoint, the registry entry | the 402 response carries the price; the files validate |
 
-Status 2026-12-06: slices S1 to S7 are complete (`SPEC.md` section 10). S8
+Status 2026-12-07: slices S1 to S8 are complete (`SPEC.md` section 10). S9
 is next.
 
 ## 10. Open questions (later slices)

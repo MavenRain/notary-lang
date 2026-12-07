@@ -292,6 +292,7 @@ ubsanreports=0
 natives=0
 esms=0
 esmmods=0
+riscvs=0
 cases=0
 mismatches=0
 difkit() {
@@ -441,6 +442,31 @@ grid_col_esm() {
   fi
   return 0
 }
+grid_col_riscv() {
+  gr_file="$1"
+  gr_base="$2"
+  gr_out="$3"
+  gr_elf="$tmp/$gr_base.elf"
+  if ! build/langc $(difkit "$gr_file") build "$gr_file" --riscv "$gr_elf" 2>"$tmp/rv.err"; then
+    echo "FAIL riscv emit $gr_file: $(head -n 1 "$tmp/rv.err")"
+    fail=$((fail + 1))
+    return 1
+  fi
+  gr_ck_rc=0
+  gr_ck=$(build/rvtool "$gr_elf" --check 2>&1) || gr_ck_rc=$?
+  if [ "$gr_ck_rc" -ne 0 ]; then
+    echo "FAIL riscv check $gr_file: want exit 0, got exit $gr_ck_rc: $gr_ck"
+    fail=$((fail + 1))
+    return 1
+  fi
+  riscvs=$((riscvs + 1))
+  if ! build/rvtool "$gr_elf" --run <"$tmp/cases.txt" >"$gr_out" 2>"$tmp/rv.err"; then
+    echo "FAIL riscv run $gr_file: $(head -n 1 "$tmp/rv.err")"
+    fail=$((fail + 1))
+    return 1
+  fi
+  return 0
+}
 grid_col() {
   gc_target="$1"
   gc_file="$2"
@@ -453,6 +479,7 @@ grid_col() {
     c99-ubsan) grid_col_c99_ubsan "$gc_file" "$gc_base" "$gc_got" || return 0 ;;
     native) grid_col_native "$gc_file" "$gc_base" "$gc_got" || return 0 ;;
     esm) grid_col_esm "$gc_file" "$gc_base" "$gc_got" || return 0 ;;
+    riscv) grid_col_riscv "$gc_file" "$gc_base" "$gc_got" || return 0 ;;
     *) echo "FAIL grid target $gc_target: unknown"; fail=$((fail + 1)); return 0 ;;
   esac
   paste -d '|' "$tmp/cases.txt" "$tmp/want.txt" "$gc_got" |
@@ -461,7 +488,7 @@ grid_col() {
   mismatches=$((mismatches + gc_bad))
   [ "$gc_bad" -eq 0 ] || { echo "FAIL differential $gc_target $gc_file: $gc_bad mismatches, first $(head -n 1 "$tmp/bad.txt")"; fail=$((fail + 1)); }
 }
-grid_targets="wasm c99-cc c99-tcc c99-ubsan native esm"
+grid_targets="wasm c99-cc c99-tcc c99-ubsan native esm riscv"
 for f in examples/*.lang test/ir/natops.lang test/ir/block.lang test/ir/proof-trap.lang; do
   grid_base=$(basename "$f" .lang)
   if ! build/langc $(difkit "$f") ir "$f" >"$tmp/grid.ir" 2>"$tmp/ir.err"; then
@@ -489,7 +516,8 @@ echo "ubsan: $ubsanmods modules, $ubsanreports reports"
 echo "native: $natives built"
 echo "esm: $esms modules"
 echo "esm modules: $esmmods checked"
-echo "differential: $cases cases x 4 targets, $mismatches mismatches"
+echo "riscv: $riscvs modules checked"
+echo "differential: $cases cases x 5 targets, $mismatches mismatches"
 # The UB scanner bad rows (S5 U3): each line of test/ub/bad/expect.txt is
 # `NAME MESSAGE`. build/ubtool must exit 1 and print
 # `ubtool: test/ub/bad/NAME.c: MESSAGE`.
@@ -527,6 +555,9 @@ done
 status=0
 got=$(node test/run-esm.mjs "$tmp/entries.mjs" pick 2 4 9 2>&1) || status=$?
 [ "$status" -eq 0 ] && [ "$got" = "Refused" ] || { echo "FAIL esm pick 2 4 9: want exit 0 and Refused, got exit $status: $got"; fail=$((fail + 1)); }
+status=0
+got=$(printf 'pick 2 4 9\n' | build/rvtool "$tmp/entries.elf" --run 2>&1) || status=$?
+[ "$status" -eq 0 ] && [ "$got" = "Refused" ] || { echo "FAIL riscv pick 2 4 9: want exit 0 and Refused, got exit $status: $got"; fail=$((fail + 1)); }
 # S5 U5 (ESM nl_word asUintN): a 2^64 word argument wraps modulo 2^64 to 0 on
 # every target (Wasm i64, C99/native uint64_t, ESM nl_word BigInt.asUintN(64)),
 # so addOr 18446744073709551616 1 gives 1 on all targets. Kill row of M5.
@@ -541,6 +572,21 @@ done
 status=0
 got=$(node test/run-esm.mjs "$tmp/fits.mjs" addOr 18446744073709551616 1 2>&1) || status=$?
 [ "$status" -eq 0 ] && [ "$got" = "1" ] || { echo "FAIL esm addOr 2^64 1: want exit 0 and 1, got exit $status: $got"; fail=$((fail + 1)); }
+status=0
+got=$(printf 'addOr 18446744073709551616 1\n' | build/rvtool "$tmp/fits.elf" --run 2>&1) || status=$?
+[ "$status" -eq 0 ] && [ "$got" = "1" ] || { echo "FAIL riscv addOr 2^64 1: want exit 0 and 1, got exit $status: $got"; fail=$((fail + 1)); }
+# S8 U3 (H1, S8 U2 design sec 9): missing hint, out-of-range entry index (99),
+# and wrong argument count (pick 2 for arity 3) commit status 2 and value 0
+# instead of trapping. Kill rows of the H1 entry dispatcher bounds checks.
+status=0
+got=$(build/rvtool "$tmp/entries.elf" --no-hint 2>&1) || status=$?
+[ "$status" -eq 0 ] && [ "$got" = "status 2" ] || { echo "FAIL riscv H1 --no-hint: want exit 0 and status 2, got exit $status: $got"; fail=$((fail + 1)); }
+status=0
+got=$(build/rvtool "$tmp/entries.elf" --raw-hint 6300000000000000 2>&1) || status=$?
+[ "$status" -eq 0 ] && [ "$got" = "status 2" ] || { echo "FAIL riscv H1 --raw-hint 99: want exit 0 and status 2, got exit $status: $got"; fail=$((fail + 1)); }
+status=0
+got=$(printf 'pick 2\n' | build/rvtool "$tmp/entries.elf" --run 2>&1) || status=$?
+[ "$status" -eq 0 ] && [ "$got" = "status 2" ] || { echo "FAIL riscv H1 pick 2: want exit 0 and status 2, got exit $status: $got"; fail=$((fail + 1)); }
 # S4 --c99, --native, --esm refusal rows (Q-S5-2): lowering refuses S4 ops
 # before any writer runs.
 status=0
@@ -656,7 +702,7 @@ status=0
 build/langc $(kit examples/kit.txt functions.lang) build examples/functions.lang 2>"$tmp/u.err" || status=$?
 first=$(head -n 1 "$tmp/u.err")
 case "$status:$first" in
-  "2:langc: USAGE: -: build takes one of -o OUT, --c99 OUT, --esm OUT, --native OUT, --plonkish OUT, --air OUT, --fhe OUT and --mpc OUT"*) ;;
+  "2:langc: USAGE: -: build takes one of -o OUT, --c99 OUT, --esm OUT, --native OUT, --plonkish OUT, --air OUT, --fhe OUT, --mpc OUT and --riscv OUT"*) ;;
   *) echo "FAIL usage build no target: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
 esac
 
@@ -1556,6 +1602,197 @@ if [ "$status" -ne 0 ] || [ "$okrows" -ne 44 ] || [ "$last" != "s7 check rows: 4
   fail=$((fail + 1))
 fi
 echo "s7 check rows: $okrows checked"
+
+# S8 U2: SP1 v6.3.1 RV64IM ELF64 emission on the 44 grid modules and refusals.
+rvmods=0
+for rv_f in examples/*.lang test/ir/natops.lang test/ir/block.lang test/ir/proof-trap.lang; do
+  rv_base=$(basename "$rv_f" .lang)
+  rv_elf="$tmp/$rv_base.elf"
+  rm -f "$rv_elf"
+  if ! build/langc $(difkit "$rv_f") build "$rv_f" --riscv "$rv_elf" 2>"$tmp/rv.err"; then
+    echo "FAIL riscv emit $rv_f: $(head -n 1 "$tmp/rv.err")"
+    fail=$((fail + 1))
+    continue
+  fi
+  rv_hdr=$(od -v -A n -t x1 -N 7 "$rv_elf" | tr -s ' \n' ' ' | awk '{$1=$1; print}')
+  if [ ! -s "$rv_elf" ] || [ "$rv_hdr" != "7f 45 4c 46 02 01 01" ]; then
+    echo "FAIL riscv header $rv_f: size/magic got '$rv_hdr'"
+    fail=$((fail + 1))
+    continue
+  fi
+  rvmods=$((rvmods + 1))
+done
+echo "riscv emit: $rvmods modules"
+
+rvrefusals=0
+rv_refuse_lower() {
+  rv_rf="$1"
+  rv_rw="$2"
+  rv_ro="$tmp/rv-refuse.elf"
+  rm -f "$rv_ro"
+  status=0
+  build/langc --kit build "$rv_rf" --riscv "$rv_ro" 2>"$tmp/rv.err" || status=$?
+  first=$(head -n 1 "$tmp/rv.err")
+  case "$status:$first" in
+    "1:langc: $rv_rw"*)
+      [ ! -e "$rv_ro" ] || { echo "FAIL riscv refusal $rv_rf: writer created output file"; fail=$((fail + 1)); } ;;
+    *) echo "FAIL riscv refusal $rv_rf: want exit 1 and $rv_rw, got $status: $first"; fail=$((fail + 1)) ;;
+  esac
+  rvrefusals=$((rvrefusals + 1))
+}
+rv_refuse_lower test/ir/s4-op.lang "REFUSE_LOWER: useBool: "
+rv_refuse_lower test/ir/fhe.lang "REFUSE_LOWER: fheEntry: the Wasm host does not lower an FHE operation"
+rv_refuse_lower test/ir/mpc.lang "REFUSE_LOWER: mpcEntry: the Wasm host does not lower an MPC operation"
+
+status=0
+build/langc $(kit examples/kit.txt functions.lang) build examples/functions.lang --riscv 2>"$tmp/rv.err" || status=$?
+first=$(head -n 1 "$tmp/rv.err")
+case "$status:$first" in
+  "2:langc: USAGE: -: build flag '--riscv' needs an output path"*) ;;
+  *) echo "FAIL usage build --riscv no path: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+rvrefusals=$((rvrefusals + 1))
+
+rm -f "$tmp/rv-a.elf" "$tmp/rv-b.c"
+status=0
+build/langc $(kit examples/kit.txt functions.lang) build examples/functions.lang --riscv "$tmp/rv-a.elf" --c99 "$tmp/rv-b.c" 2>"$tmp/rv.err" || status=$?
+first=$(head -n 1 "$tmp/rv.err")
+case "$status:$first" in
+  "2:langc: USAGE: -: build takes one target"*)
+    [ ! -e "$tmp/rv-a.elf" ] && [ ! -e "$tmp/rv-b.c" ] || { echo "FAIL usage build --riscv --c99: created output file"; fail=$((fail + 1)); } ;;
+  *) echo "FAIL usage build --riscv --c99: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+rvrefusals=$((rvrefusals + 1))
+
+rm -f "$tmp/rv-a.wasm" "$tmp/rv-b.elf"
+status=0
+build/langc $(kit examples/kit.txt functions.lang) build examples/functions.lang -o "$tmp/rv-a.wasm" --riscv "$tmp/rv-b.elf" 2>"$tmp/rv.err" || status=$?
+first=$(head -n 1 "$tmp/rv.err")
+case "$status:$first" in
+  "2:langc: USAGE: -: build takes one target"*)
+    [ ! -e "$tmp/rv-a.wasm" ] && [ ! -e "$tmp/rv-b.elf" ] || { echo "FAIL usage build -o --riscv: created output file"; fail=$((fail + 1)); } ;;
+  *) echo "FAIL usage build -o --riscv: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+rvrefusals=$((rvrefusals + 1))
+
+rm -f "$tmp/rv-rt.elf"
+status=0
+build/langc $(kit examples/kit.txt functions.lang) build examples/functions.lang --riscv "$tmp/rv-rt.elf" --runtime 2>"$tmp/rv.err" || status=$?
+first=$(head -n 1 "$tmp/rv.err")
+case "$status:$first" in
+  "2:langc: USAGE: -: --runtime is valid only with -o OUT"*)
+    [ ! -e "$tmp/rv-rt.elf" ] || { echo "FAIL usage build --riscv --runtime: created output file"; fail=$((fail + 1)); } ;;
+  *) echo "FAIL usage build --riscv --runtime: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+rvrefusals=$((rvrefusals + 1))
+echo "riscv refusals: $rvrefusals checked"
+
+# S8 U4: deterministic ELF64 byte pins, bad rows (test/rvcheck/expect.txt + USAGE), and rvchecktool.
+rvmis=0
+for rvspec in \
+  "natops.elf:test/ir/natops.lang:15f856fc270d2c4511091f0cc3053752edd077a8fde8b333f19a27f45efdf4bc" \
+  "algebra.elf:examples/algebra.lang:53d09200bf9e206cfcf0b06041921c5f0fca6062a602a8f2e64909d4f9e8a669"
+do
+  rvfile=${rvspec%%:*}
+  rvrest=${rvspec#*:}
+  rvsrc=${rvrest%%:*}
+  rvwant=${rvrest#*:}
+  rvout2="$tmp/${rvfile%.elf}-2.elf"
+  rm -f "$rvout2"
+  status=0
+  build/langc $(difkit "$rvsrc") build "$rvsrc" --riscv "$rvout2" 2>"$tmp/rvb.err" || status=$?
+  rvgot=""
+  if [ -f "$tmp/$rvfile" ]; then
+    rvgot=$(shasum -a 256 "$tmp/$rvfile" | cut -c1-64)
+  fi
+  if [ "$status" -ne 0 ] || [ ! -f "$tmp/$rvfile" ] || [ ! -f "$rvout2" ] || ! cmp -s "$tmp/$rvfile" "$rvout2" || [ "$rvgot" != "$rvwant" ]; then
+    echo "FAIL riscv bytes $rvfile: build2=$status want $rvwant, got ${rvgot:-missing}"
+    fail=$((fail + 1))
+    rvmis=$((rvmis + 1))
+  fi
+done
+echo "riscv bytes: 2 outputs pinned, $rvmis mismatches"
+
+rvbad=0
+while read -r rv_name rv_off rv_oct rv_mode rv_want rv_arg; do
+  cp "$tmp/natops.elf" "$tmp/rv-mut.elf"
+  printf "$rv_oct" | dd of="$tmp/rv-mut.elf" bs=1 seek="$rv_off" conv=notrunc 2>/dev/null
+  status=0
+  if [ -n "$rv_arg" ]; then
+    build/rvtool "$tmp/rv-mut.elf" "--$rv_mode" "$rv_arg" >"$tmp/rvm.out" 2>"$tmp/rvm.err" || status=$?
+  else
+    build/rvtool "$tmp/rv-mut.elf" "--$rv_mode" >"$tmp/rvm.out" 2>"$tmp/rvm.err" || status=$?
+  fi
+  first=$(head -n 1 "$tmp/rvm.err")
+  case "$status:$first" in
+    "1:rvtool: $rv_want: "*) ;;
+    *) echo "FAIL riscv bad $rv_name: want exit 1 $rv_want, got $status: $first"; fail=$((fail + 1)) ;;
+  esac
+  rvbad=$((rvbad + 1))
+done <test/rvcheck/expect.txt
+
+rv_bad_check() {
+  rv_blabel="$1"
+  rv_bwant_rc="$2"
+  rv_bwant_code="$3"
+  shift 3
+  status=0
+  "$@" >"$tmp/rvm.out" 2>"$tmp/rvm.err" || status=$?
+  first=$(head -n 1 "$tmp/rvm.err")
+  case "$status:$first" in
+    "$rv_bwant_rc:rvtool: $rv_bwant_code: "*) ;;
+    *) echo "FAIL riscv bad $rv_blabel: want exit $rv_bwant_rc $rv_bwant_code, got $status: $first"; fail=$((fail + 1)) ;;
+  esac
+  rvbad=$((rvbad + 1))
+}
+
+printf 'short' >"$tmp/rv-short.elf"
+rv_bad_check short-file 1 RV_ELF build/rvtool "$tmp/rv-short.elf" --check
+rv_bad_check non-elf 1 RV_ELF build/rvtool test/rvtool.c --check
+rv_bad_check usage-no-mode 2 USAGE build/rvtool "$tmp/natops.elf"
+rv_bad_check usage-bad-hex 2 USAGE build/rvtool "$tmp/natops.elf" --raw-hint 0g
+rv_bad_check usage-odd-hex 2 USAGE build/rvtool "$tmp/natops.elf" --raw-hint 0
+rv_bad_check usage-missing-file 2 USAGE build/rvtool "$tmp/no-such-rv-file.elf" --check
+
+printf 'nosuch 1\n' >"$tmp/rv-bad-in.txt"
+status=0
+build/rvtool "$tmp/natops.elf" --run <"$tmp/rv-bad-in.txt" >"$tmp/rvm.out" 2>"$tmp/rvm.err" || status=$?
+first=$(head -n 1 "$tmp/rvm.err")
+case "$status:$first" in
+  "2:rvtool: USAGE: "*) ;;
+  *) echo "FAIL riscv bad usage-unknown-entry: want exit 2 USAGE, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+rvbad=$((rvbad + 1))
+
+printf 'addOr abc\n' >"$tmp/rv-bad-in.txt"
+status=0
+build/rvtool "$tmp/natops.elf" --run <"$tmp/rv-bad-in.txt" >"$tmp/rvm.out" 2>"$tmp/rvm.err" || status=$?
+first=$(head -n 1 "$tmp/rvm.err")
+case "$status:$first" in
+  "2:rvtool: USAGE: "*) ;;
+  *) echo "FAIL riscv bad usage-bad-arg: want exit 2 USAGE, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+rvbad=$((rvbad + 1))
+
+if [ "$rvbad" -ne 71 ]; then
+  echo "FAIL riscv bad rows: expected 71, got $rvbad"
+  fail=$((fail + 1))
+fi
+echo "riscv bad rows: $rvbad checked"
+
+status=0
+got=$(build/rvchecktool 2>&1) || status=$?
+rvokrows=$(printf '%s\n' "$got" | rg -c '^ok ' || echo 0)
+last=$(printf '%s\n' "$got" | tail -n 1)
+if [ "$status" -ne 0 ] || [ "$rvokrows" -ne 28 ] || [ "$last" != "riscv check rows: 28 checked" ]; then
+  echo "FAIL rvchecktool: exit $status, ok=$rvokrows ($last)"
+  fail=$((fail + 1))
+fi
+echo "riscv check rows: $rvokrows checked"
+
+if ! NOTARY_RV_TEST_DIR="$tmp" build/rvchecktool --cli; then
+  fail=$((fail + 1))
+fi
 
 # design/DESIGN.md keeps the USER request byte-exact, so the scan skips it.
 if rg -n -g '!design/DESIGN.md' '\x{2013}|\x{2014}' . >/dev/null; then

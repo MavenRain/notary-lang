@@ -284,6 +284,81 @@ arithmetic on u64 words with no 128-bit integers. The S7 operations
 stay refused on the S5 targets (`REFUSE_LOWER`) and on the S6 circuit
 targets (`CIRCUIT_LOWER`).
 
+The RISC-V zkVM target (S8, O13, Q-S8-1 to Q-S8-4): `langc build PROG
+--riscv OUT` writes one static RV64IM ELF64 image for SP1 `v6.3.1`
+(commit `6a674dddf`) from the same no-trap IR as the S5 targets. A
+build takes one target option. `langc` replaces `OUT` after the complete
+image has been written and closed. A failed build preserves any previous
+output. The S4 and S7 operations stay refused (`REFUSE_LOWER`). The writer
+(`src/riscv.c`) gives one of these codes: `REFUSE_LOWER`, `RISCV_DEPTH`
+(the IR nests deeper than `RV_DEPTH_MAX = 200` levels), `RISCV_LIMIT`
+(an entry frame of more than `RV_LOCALS_MAX = 255` locals, more than
+`RV_INST_MAX = 1 << 22` instructions, a jump outside the `jal` range
+`RV_JAL_RANGE = 1 << 18`, or a heap above
+`IR_HEAP_WORDS_MAX = 1 << 27` words), `OOM` or `IO`.
+
+The image has the ELF64 header (`ELFCLASS64`, `ELFDATA2LSB`,
+`e_type = 2` (`ET_EXEC`), `e_machine = 243` (`EM_RISCV`), no section
+headers) and 4 program headers. `e_entry` is a 4-byte aligned address
+in `.text`.
+
+| Program header | Type | Content |
+|---|---|---|
+| `.text` | `PT_LOAD`, R+X (5) | at `0x78001000`; 1 to `1 << 22` instruction words |
+| `.rodata` | `PT_LOAD`, R (4) | 288 bytes: the SHA-256 `K[64]` and `IV[8]` words |
+| `.bss` | `PT_LOAD`, R+W (6) | `p_filesz = 0`, `p_memsz = 272 + 8 * max(1, max_heap_words)`: `OUT_BUF` (16 bytes), `SHA_W` (256 bytes), then `HEAP` |
+| `NOTARY` | `PT_NOTE`, `p_vaddr = 0`, `p_align = 4` | the version 1 entry table: for each entry the name, the parameter kinds and the result kind |
+
+SP1 does not read the `NOTARY` note, because the note name is not
+`SUCCINCT`. The stack is below `0x78000000`. The hint page is one
+4 KiB page above `.bss`, at `bss_vaddr + up4096(bss_bytes)`. The hint
+page is in no `PT_LOAD` segment, thus it is not in the SP1
+`program.memory_image`. The host gives one hint of 8-byte words: the
+entry index, then one word for each argument
+(`8 * (1 + max_params)` bytes at most, and not more than 2048). The
+page also has room for the 8 bytes that SP1 writes after a hint
+(`minimal/hint.rs:41`).
+
+The guest uses 6 SP1 syscalls and no other `ecall` (E-7). The code and
+the return value are in `t0` (`x5`). The arguments are in `a0` to `a2`
+(`x10` to `x12`).
+
+| Syscall | Code | Use |
+|---|---|---|
+| `HALT` | `0x00` | the exit, with the code 0 |
+| `WRITE` | `0x02` | to fd 13 (`FD_PUBLIC_VALUES`): the 16 public-value bytes `[status u64 LE, value u64 LE]` |
+| `COMMIT` | `0x10` | 8 words: word `i` is `u32::from_le_bytes(sha256[4i..4i+4])` of the public-value bytes |
+| `COMMIT_DEFERRED_PROOFS` | `0x1A` | 8 words of 0 |
+| `HINT_LEN` | `0xF0` | the hint length (`u64::MAX` when there is no hint) |
+| `HINT_READ` | `0xF1` | reads the hint to the 8-byte aligned hint page |
+
+`_start` calls `HINT_LEN`, checks the length, calls `HINT_READ` and
+jumps to the entry. The status is 0 (a result, with its value), 1
+(`Refused`, a `Flag` word above 1; the value is 0) or 2 (a bad host
+call: a bad hint length or a bad entry index; the value is 0).
+
+The E-7 check (Q-S8-3): `build/rvtool` (`test/rvtool.c`, with
+`src/base/sha256.c`) is an independent checker and emulator of the
+image. Its modes are `--check`, `--run`, `--no-hint` and
+`--raw-hint HEX`. Each mode first checks the ELF and then each `.text`
+word against an allowlist of 30 instruction forms: the 29 forms that
+the writer emits (`lui`, `jal` with `rd = x0`, `beq`, `bne`, `bgeu`,
+`ld`, `lbu`, `lwu`, `sw`, `sd`, `addi`, `slli`, `sltiu`, `xori`,
+`andi`, `addiw`, `slliw`, `srliw`, `add`, `sub`, `sltu`, `xor`, `or`,
+`and`, `mul`, `divu`, `remu`, `addw` and `ecall`) and `bltu`. Each
+`jal` target and each branch target must be a 4-byte aligned address in
+`.text`. Each `ecall` must have `addi t0, x0, CODE` before it, with one
+of the 6 codes. A run has a limit of 20,000,000 instructions, a stack
+of 1 MiB and a limit of 256 MiB for the segments. The tool refuses a
+`HINT_READ` to an address in `.bss`, an unaligned hint buffer and a
+hint that does not leave the 8 guard bytes. It computes the SHA-256 of
+the public-value bytes again and compares the 8 `COMMIT` words, and it
+requires `HALT` with the code 0. `build/rvtool` prints a result or one
+code: `RV_ELF`, `RV_OPCODE`, `RV_ECALL`, `RV_MEM`, `RV_FUEL`,
+`RV_COMMIT` or `RV_EXIT` (exit 1), or `USAGE` (exit 2).
+`build/rvchecktool` (`test/rvchecktool.c`, with `src/riscv.c`) gives 28
+check rows of the writer.
+
 The targets of `docs/PLAN.md` section 7, with the slice of each:
 
 | Target | Form | Slice |
@@ -294,7 +369,7 @@ The targets of `docs/PLAN.md` section 7, with the slice of each:
 | PLONKish, AIR | one constraint IR, two printers | S6 |
 | FHE op graph | a DAG of TFHE operations with explicit `boot` nodes (`notary-fhe` v1 JSON) | S7 |
 | MPC circuit | an arithmetic SPDZ circuit over `F p` with a Bristol Fashion section for the boolean sub-parts (`notary-mpc` v1 JSON, O18) | S7 |
-| RISC-V zkVM ELF | an ELF for SP1 (Q-S1-13) | S8 |
+| RISC-V zkVM ELF | a static RV64IM ELF64 for SP1 `v6.3.1` (`--riscv`, O13, Q-S1-13) | S8 |
 
 An instance is a top-level definition whose type is a data type (F14).
 
@@ -416,7 +491,10 @@ answers verbatim.
   `GovProof` proves the inference of a small distilled scorer only
   (Q-S1-12 (c)). Slice S9.
 - O13. The zkVM. RULED 2026-11-30 (USER): SP1; S8 pins the release
-  (Q-S1-13 (b)). Slice S8.
+  (Q-S1-13 (b)). CLOSED 2026-12-07 (S8): SP1 `v6.3.1` (commit
+  `6a674dddf`), RV64IM ELF64 (section 7). Limits of the source check:
+  the sources of the crates `elf` 0.7.4 and `rrs-succinct` 0.2.0 are
+  not on disk, and there is no end-to-end SP1 prover run. Slice S8.
 - O14. The funding files and the paid endpoint. RULED 2026-11-30 (USER):
   the account-wide `FUNDING.yml` and a native `langc serve` with
   placeholders (Q-S1-14 (a)). Slice S11.
@@ -547,3 +625,21 @@ FHE grid of 38 cases with 0 mismatches, 1 MPC lowering, 19 MPC
 refusals, 32 MPC circuits with 288 plain evals `ok`, 48 mpc bad rows,
 the MPC grid of 39 cases x 2 fields with 0 mismatches, 2 pinned S7
 outputs with 0 mismatches and 44 s7 check rows. S8 is next.
+
+Status 2026-12-07: S8 is complete. The USER ruled Q-S8-1 to Q-S8-4
+(O13). `langc build PROG --riscv OUT` writes a static RV64IM ELF64 for
+SP1 `v6.3.1` (`6a674dddf`) with a `NOTARY` note, an unmapped hint page
+and a SHA-256 commit of the 16 public-value bytes. `build/rvtool`
+checks each image against the E-7 allowlist and runs it, and
+`build/rvchecktool` gives 28 check rows of the writer. The check
+against the SP1 source found the mismatches M1, M1b and M2a to M2c, and
+each has a fix. Each of the 24 mutants of the S8 kill suite turns a row
+red. The gate gives 41 examples, 21 parse refusals, 217 check refusals,
+242 evals, 44 wasm rows, 44 c99 modules, 44 ubtool modules, 44 ubsan
+modules, 44 native builds, 44 esm modules, 44 riscv modules, 2001
+differential cases x 5 targets with 0 mismatches, 21 ub bad rows, 13
+esm bad rows, 22 db rows, the S6 and S7 counts of the status of
+2026-12-06 with no change, 44 riscv emit modules, 7 riscv refusals, 2
+pinned riscv outputs with 0 mismatches, 71 riscv bad rows and 28 riscv
+check rows. The open items H1, H2, H3 and O1 are in `docs/STATUS.md`.
+S9 is next.
