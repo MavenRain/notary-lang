@@ -1,0 +1,2 @@
+def checkLogInclusion : Root Sha256 -> U64 -> U64 -> FreeMon (Digest Sha256) -> Bytes 4 -> Bool :=
+  fun (root : Root Sha256) (idx size : U64) (path : FreeMon (Digest Sha256)) (leaf : Bytes 4) => verifyInclusion Sha256 root (mkInclusion Sha256 idx size path) 4 leaf

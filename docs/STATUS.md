@@ -1,10 +1,14 @@
 # notary-lang status
 
-The build implements slices S1 to S9 of `docs/PLAN.md` section 9. S9 (the
+The build implements slices S1 to S10 of `docs/PLAN.md` section 9. S9 (the
 Governance target, the pure integer `NMOD` v1 engine, the deterministic
 genetic algorithm, the `GovProof` PLONKish circuit and the R4 `amend`
-transaction) is complete on 2026-12-07. Slices S10 and S11 (the funding
-files) are not started.
+transaction) is complete on 2026-12-07. S10 (the agent surface: `langc
+fmt`, `langc check --json`, the 3 new `query` forms, the stdio `langc mcp`
+server, `SKILL.md`, `AGENTS.md`, the README table and `docs/TOKENS.md`)
+is complete on 2026-12-08. Slice S11 (the discovery and funding files,
+the OpenAPI description, the x402 endpoint and the registry entry) is
+not started.
 
 ## Implemented
 
@@ -131,10 +135,76 @@ files) are not started.
   32 checked` and `gov check rows: 25 checked`. Each of the 42 mutants
   of the S9 kill suite fails a gate row (42/42 killed, 0 survived), and
   `make check` and `fronttool` pass with 0 failures (S9).
+- The canonical formatter (`src/fmt.h`, `src/fmt.c`): a pure printer of
+  the surface syntax tree (`DeclList` of `src/front/ast.h`) with the
+  print levels L0 to L5, merged binder runs and a loop walk of left
+  spines (a spine of 100,000 nodes
+  prints). `fmt_decls_equal` compares 2 syntax trees by structure.
+  The printer uses `(x : A) * B` when a full-term position lets a
+  non-atomic Sigma body print without parentheses.
+  `langc fmt [--check] PROG` exits 0 for a canonical file, 1 for a
+  refusal or for `FMT_DIFF` with `--check`, and 2 for `IO` or `USAGE`.
+  `langc add` gives the same hashes for a file and for its formatted
+  text (S10).
+- The JSON diagnostic output (`src/check_json.h`, `src/check_json.c`,
+  `docs/CHECK-JSON.md`): `langc [--kit] check --json PROG` prints one
+  `notary-check-v1` line (`schema`, `ok`, `counts.{parsed,typed,laws}`
+  and `diagnostics[0].{code,def,message,hint}`). `check_law_count`
+  (`src/front/check.h`, `src/front/check.c`) counts the discharged laws.
+  The sorted `HINT_TABLE` has 84 rows, one for each of the 84 diagnostic
+  codes in `src/` (`FMT_DIFF` and `QUERY_SIG` included).
+  `check_json_string_n` takes a length, and it writes a NUL byte as
+  `\u0000` and an invalid UTF-8 byte as `U+FFFD` (S10).
+- The S10 `query` forms (`src/db/query.h`, `src/db/query.c`,
+  `src/db/export.h`, `src/db/export.c`): `callers HEX`, `type HEX` and
+  `find-by-signature ARG` join the 5 forms of S3 (`name`, `hash`, `refs`,
+  `dependents`, `history`), which gives 8 read-only forms. `callers` is
+  the dual of `refs` (a caller with no name has an empty name). `type`
+  prints the type text through `export_type_text` in a read snapshot
+  (`BEGIN` and `ROLLBACK`). `find-by-signature` accepts a 64-hex type
+  hash or a closed type expression, and it reads `defs` through the
+  index `defs_type`. `QueryEnv.out_limit` stops a row stream at a byte
+  limit (S10).
+- The strict JSON reader (`src/jsonin.h`, `src/jsonin.c`): RFC 8259, a
+  depth limit of 32, full UTF-8 and surrogate validation, and a refusal
+  of each duplicate key (an FNV-1a hash table for an object of more than
+  16 keys) (S10).
+- The MCP server (`src/mcp.h`, `src/mcp.c`): `langc [--kit] [--db PATH]
+  mcp` reads newline-delimited JSON-RPC 2.0 on stdin and replies on
+  stdout. The protocol version is `2025-11-25`, and the server also
+  negotiates `2025-06-18`, `2025-03-26` and `2024-11-05`. The 7
+  read-only tools are `check`, `fmt`, `query`, `callers`, `dependents`,
+  `type` and `find_by_signature`. The limits are 1 MiB for each line, 16
+  MiB of query output (`MCP_QUERY_OUT_MAX`) and a 64 MiB arena for each
+  request. The server ignores `SIGPIPE` (a broken pipe gives exit 2),
+  and it does not create a database that is missing (S10).
+- The agent documents: `SKILL.md` with the 5 guest examples
+  `examples/skill/g1.lang` to `g5.lang`, `AGENTS.md`, the `README.md`
+  sections `## When to use notary-lang`, `## Files` and `## Codebase
+  verbs`, and `docs/TOKENS.md` with the 12 comparison files of
+  `test/tokens/` (4 tasks in notary-lang, Python and Rust). The token
+  table totals are 310 pieces, 951 bytes and 14 lines for notary-lang,
+  910 pieces, 3025 bytes and 91 lines for Python, and 1213 pieces, 3486
+  bytes and 123 lines for Rust (S10).
+- The S10 tools (TinyCC): `build/fmttool` (`test/fmttool.c`),
+  `build/mcptool` (`test/mcptool.c`), `build/skilltool`
+  (`test/skilltool.c`) and `build/toktool` (`test/toktool.c`). The
+  `build` target makes 20 binaries: `langc` and 19 TinyCC tools (S10).
+- The S10 gate rows: `fmt fixed point: 43 examples / 321 tests / 0
+  diffs`, `fmt hash invariance: 38 fixtures / 0 mismatches`, `check
+  json: 2 ok / 4 refused / 8 usage`, `query s10: 87 checks`, `mcp: 43
+  requests / 21 tool calls / 22 error checks`, `skill examples: 5
+  checked` and `tokens: 4 tasks x 3 langs verified (0 drift)`. The S10
+  source audit fixed 12 findings (M-1 to M-4 and L-1 to L-8), each with
+  a regression test. Each of the 28 mutants of the S10 kill suite fails
+  a gate row (28/28 killed, 0 survived). The 21 `check-clang` groups
+  give 0 warnings, and `make check` and `fronttool` pass with 0
+  failures (S10).
 
 ## Remaining M0 work
 
-1. S10 and S11: the funding files.
+1. S11: the discovery and funding files, the OpenAPI description, the
+   x402 endpoint and the registry entry.
 
 ## Known limits
 
@@ -238,6 +308,39 @@ files) are not started.
   The USER can overrule with option B (count `2 * model` in E-8, which
   reduces the largest admitted model to about `1,499,452,416` B).
 
+## Open S10 items (non-USER decisions)
+
+The USER ruled Q-S10-1 to Q-S10-4 (`docs/PLAN.md` section 8). The USER
+also ruled that the S10 source audit is a hand audit. These decisions
+are not USER rulings, and the USER can overrule each one.
+
+- D-U2-1: `langc fmt --check` has the new diagnostic code `FMT_DIFF`.
+- D-U2-2: `counts.parsed` is 0 after a lex refusal or a parse refusal.
+- D-U3-1: `callers` uses a `LEFT JOIN` on the names. A caller with no
+  name prints `"name":""`, as in `refs`. The query scans `refs`, there
+  is no new index, and `user_version` stays 1.
+- D-U3-2: a text signature of `find-by-signature` is closed over the
+  domain and the kit. A signature that names a program definition is
+  refused (`QUERY_SIG`), and the caller gives the 64-hex type hash.
+- D-U3-3: an empty MCP request line gets no reply.
+- D-U3-4: the MCP server has no session state. The tools answer before
+  `initialize`.
+- D-U3-5: a fault in a tool argument is a tool refusal (`isError:
+  true`). The error `-32602` is for a bad `params` shape or an unknown
+  tool name.
+- D-U4-1: the `fmt fixed point` row does not count `examples/skill/` or
+  `test/tokens/`. The `skill examples` and `tokens` rows check `fmt
+  --check` for those 9 guest files.
+- D-U4-2: the `.py` and `.rs` comparison files had one hand syntax
+  check outside the gate (`python3 -m py_compile` and `rustc --emit
+  metadata`). The repository has no Python or Rust harness.
+- D-U4-3: the token column of `docs/TOKENS.md` is a piece count of the
+  documented pre-tokenizer. It is a proxy for a `cl100k_base` count and
+  a lower bound of it, and `docs/TOKENS.md` says so.
+- D-U4-4: the guest examples `g1` to `g3` and the task `t1` use `U64`
+  with `u64Add` and `u64Div`, and the guest `Log Sha256`, because guest
+  mode refuses `Nat` and `state` with `REFUSE_KIT`.
+
 ## Internal boundaries
 
 `src/front/` holds the lexer, the parser, the checker (`check.c`), the
@@ -287,6 +390,17 @@ non-governance IR refusal.
 riscv emit, riscv refusals, riscv bytes, riscv bad rows, riscv check
 rows, gov model, gov emit, gov repeat, gov amend, gov refusals, gov
 verify, gov bytes, gov bad rows and gov check rows tables.
+`src/fmt.h` and `src/fmt.c` hold the canonical printer, and
+`src/check_json.h` and `src/check_json.c` hold the `notary-check-v1`
+writer and the hint table. `src/jsonin.h` and `src/jsonin.c` hold the
+JSON reader, and `src/mcp.h` and `src/mcp.c` hold the MCP server.
+`test/fmttool.c` checks the printer, the hint table and the JSON string
+writer. `test/mcptool.c` drives `langc mcp` over stdin and stdout.
+`test/skilltool.c` checks `SKILL.md` against `examples/skill/` byte for
+byte, and `test/toktool.c` counts the files of `test/tokens/` and
+verifies the table of `docs/TOKENS.md`. `test/gate.sh` also checks the
+fmt fixed point, fmt hash invariance, check json, query s10, mcp, skill
+examples and tokens tables.
 `test/gate.sh` checks the example, parse, check, eval, ir, wasm, c99, ub,
 ubsan, native, esm, riscv, differential and db tables, and the S4 refusal on
 each target (`test/ir/s4-op.lang`). A program cannot use `Nat` arithmetic in guest

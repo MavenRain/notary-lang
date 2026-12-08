@@ -1,0 +1,11 @@
+def sk : Sk :=
+  fheSk 1
+
+def c1 : Ct :=
+  fheEncrypt (fhePk sk) true
+
+def c2 : Ct :=
+  fheEncrypt (fhePk sk) false
+
+def gateOut : Bool :=
+  fheDecrypt sk (fheXor (fheBk sk) c1 c2)

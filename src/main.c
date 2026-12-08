@@ -8,15 +8,18 @@
 #include <unistd.h>
 
 #include "c99.h"
+#include "check_json.h"
 #include "cir.h"
 #include "db/store.h"
 #include "db/export.h"
 #include "db/query.h"
 #include "esm.h"
+#include "fmt.h"
 #include "front/check.h"
 #include "front/front.h"
 #include "front/gov.h"
 #include "front/lower.h"
+#include "mcp.h"
 #include "native.h"
 #include "plonkish.h"
 #include "air.h"
@@ -38,6 +41,8 @@ typedef enum {
   CMD_RENAME, /* notary-lang S3 U4 */
   CMD_QUERY, /* notary-lang S3 U4 */
   CMD_AMEND, /* notary-lang S9 U3 */
+  CMD_FMT, /* notary-lang S10 U2 */
+  CMD_MCP, /* notary-lang S10 U3 */
 } Command;
 
 typedef enum {
@@ -67,6 +72,8 @@ typedef struct {
   const char *db_path; /* notary-lang S3 U3: --db PATH, default notary.db */
   const char *model_path; /* notary-lang S9 U3: --model PATH */
   const char *scorer_path; /* notary-lang S9 U3: --scorer PATH */
+  int json; /* notary-lang S10 U2: check --json */
+  int fmt_check; /* notary-lang S10 U2: fmt --check */
 } Options;
 
 static const struct {
@@ -83,6 +90,8 @@ static const struct {
   {"rename", CMD_RENAME},
   {"query", CMD_QUERY},
   {"amend", CMD_AMEND},
+  {"fmt", CMD_FMT},
+  {"mcp", CMD_MCP},
 };
 
 static const struct {
@@ -102,7 +111,7 @@ static const struct {
 };
 
 static int usage(FILE *err) {
-  fputs("usage: langc [--kit] check PROG\n"
+  fputs("usage: langc [--kit] check [--json] PROG\n"
         "       langc [--kit] eval PROG NAME [ARGS...]\n"
         "       langc [--kit] ir PROG\n"
         "       langc [--kit] abi PROG\n"
@@ -110,8 +119,10 @@ static int usage(FILE *err) {
         "       langc [--kit] [--db PATH] add PROG\n"
         "       langc [--db PATH] export DIR\n"
         "       langc [--db PATH] rename OLD NEW\n"
-        "       langc [--db PATH] query FORM ARG\n"
+        "       langc [--kit] [--db PATH] query FORM ARG\n"
         "       langc [--kit] [--db PATH] --model PATH --scorer PATH amend PROG\n"
+        "       langc fmt [--check] PROG\n"
+        "       langc [--kit] [--db PATH] mcp\n"
         "--kit: the kit mode, the trusted test scope of the kit gate\n"
         "--db: the codebase database (default notary.db in the cwd)\n"
         "--model: NMOD v1 model file (build --gov and amend only)\n"
@@ -227,12 +238,54 @@ static int parse_options(int argc, char **argv, Options *opt, Diag *diag) {
 
   argc -= pos - 1;
   argv += pos - 1;
-  if (argc < 3 || !find_command(argv[1], &opt->command)) {
+  if (argc < 2 || !find_command(argv[1], &opt->command)) {
     return diag_fail(diag, "USAGE", NULL, "expected a command and a program path");
   }
-  opt->prog_path = argv[2];
+  if (opt->command != CMD_MCP && argc < 3) {
+    return diag_fail(diag, "USAGE", NULL, "expected a command and a program path");
+  }
+  for (int i = 2; i < argc; i++) {
+    if (opt->command != CMD_CHECK && strcmp(argv[i], "--json") == 0) {
+      return diag_fail(diag, "USAGE", NULL, "--json is valid only with check");
+    }
+    if (opt->command != CMD_FMT && strcmp(argv[i], "--check") == 0) {
+      return diag_fail(diag, "USAGE", NULL, "--check is valid only with fmt");
+    }
+  }
+  opt->prog_path = argc >= 3 ? argv[2] : NULL;
   switch (opt->command) {
     case CMD_CHECK:
+      if (strcmp(argv[2], "--json") == 0) {
+        for (int i = 3; i < argc; i++) {
+          if (strcmp(argv[i], "--json") == 0) {
+            return diag_fail(diag, "USAGE", NULL, "duplicate --json");
+          }
+        }
+        if (argc < 4) return diag_fail(diag, "USAGE", NULL, "check --json needs a program path");
+        if (argc > 4) return diag_fail(diag, "USAGE", NULL, "too many arguments");
+        opt->json = 1;
+        opt->prog_path = argv[3];
+        ok = 1;
+      } else {
+        ok = argc == 3 ? 1 : diag_fail(diag, "USAGE", NULL, "too many arguments");
+      }
+      break;
+    case CMD_FMT:
+      if (strcmp(argv[2], "--check") == 0) {
+        for (int i = 3; i < argc; i++) {
+          if (strcmp(argv[i], "--check") == 0) {
+            return diag_fail(diag, "USAGE", NULL, "duplicate --check");
+          }
+        }
+        if (argc < 4) return diag_fail(diag, "USAGE", NULL, "fmt --check needs a program path");
+        if (argc > 4) return diag_fail(diag, "USAGE", NULL, "too many arguments");
+        opt->fmt_check = 1;
+        opt->prog_path = argv[3];
+        ok = 1;
+      } else {
+        ok = argc == 3 ? 1 : diag_fail(diag, "USAGE", NULL, "too many arguments");
+      }
+      break;
     case CMD_IR:
     case CMD_ABI:
     case CMD_ADD:
@@ -258,6 +311,9 @@ static int parse_options(int argc, char **argv, Options *opt, Diag *diag) {
       opt->entry = argc == 4 ? argv[3] : NULL;
       if (argc != 4) return diag_fail(diag, "USAGE", NULL, "%s", opt->command == CMD_QUERY ? "query needs FORM and ARG" : "rename needs OLD and NEW");
       ok = opt->command != CMD_QUERY || query_form_known(opt->prog_path) ? 1 : diag_fail(diag, "USAGE", NULL, "unknown query form '%s'", opt->prog_path);
+      break;
+    case CMD_MCP:
+      ok = argc == 2 ? 1 : diag_fail(diag, "USAGE", NULL, "mcp takes no arguments");
       break;
   }
   if (!ok) return 0;
@@ -433,6 +489,8 @@ static int run_target(const Options *opt, Machine *machine, Diag *diag) {
     case CMD_ADD:
     case CMD_EXPORT:
     case CMD_AMEND:
+    case CMD_FMT:
+    case CMD_MCP:
       break;
   }
   switch (opt->target) {
@@ -653,14 +711,15 @@ static int rename_command(const Options *opt, Arena *arena, const Machine *machi
   return rc;
 }
 
-/* notary-lang S3 U4: query OPT->prog_path (the FORM) OPT->entry (the ARG) on
-   the database at OPT->db_path, opened read-only: a missing file is a diag
-   and exit 2, and no file is made. */
-static int query_command(const Options *opt, Diag *diag) {
+/* notary-lang S3 U4, S10 U3: query OPT->prog_path (the FORM) OPT->entry
+   (the ARG) on the database at OPT->db_path, opened read-only: a missing file
+   is a diag and exit 2, and no file is made. */
+static int query_command(const Options *opt, Arena *arena, const Machine *domain, Diag *diag) {
   sqlite3 *db = NULL;
   DbStatus status = db_open(&db, opt->db_path, DB_OPEN_READ);
   if (status != DB_OK) return diag_fail(diag, "DB", NULL, "%s: %s", opt->db_path, db_status_text(status)) + 2;
-  int rc = query_run(db, opt->prog_path, opt->entry, stdout);
+  QueryEnv env = {arena, domain, opt->mode, diag, 0u};
+  int rc = query_run_env(db, &env, opt->prog_path, opt->entry, stdout);
   db_close(db);
   return rc;
 }
@@ -668,6 +727,47 @@ static int query_command(const Options *opt, Diag *diag) {
 static int run(const Options *opt, Arena *arena, Diag *diag) {
   char *text = NULL;
   size_t len = 0;
+  if (opt->command == CMD_MCP) {
+    McpConfig cfg;
+    cfg.db_path = opt->db_path;
+    cfg.mode = opt->mode;
+    signal(SIGPIPE, SIG_IGN);
+    return mcp_serve(&cfg, stdin, stdout);
+  }
+  if (opt->command == CMD_FMT) {
+    FmtBuf out;
+    if (!read_source(arena, opt->prog_path, &text, &len, diag)) return 2;
+    if (!fmt_source(arena, opt->prog_path, text, len, &out, diag)) return 1;
+    if (opt->fmt_check) {
+      if (out.len == len && (len == 0u || memcmp(out.data, text, len) == 0)) return 0;
+      diag_fail(diag, "FMT_DIFF", NULL, "%s is not in the canonical form", opt->prog_path);
+      return 1;
+    }
+    if ((out.len > 0u && fwrite(out.data, 1u, out.len, stdout) != out.len) || fflush(stdout) != 0) {
+      return diag_fail(diag, "IO", NULL, "cannot write formatted output") + 2;
+    }
+    return 0;
+  }
+  if (opt->command == CMD_CHECK && opt->json) {
+    FmtBuf out;
+    int rc;
+    if (!read_source(arena, opt->prog_path, &text, &len, diag)) {
+      CheckCounts zero = {0u, 0u, 0u};
+      fmt_buf_init(&out, arena);
+      check_json_line(&out, 0, &zero, diag);
+      if (!out.failed && ((out.len > 0u && fwrite(out.data, 1u, out.len, stdout) != out.len) || fflush(stdout) != 0)) return 2;
+      return 2;
+    }
+    rc = check_json_run(arena, opt->mode, opt->prog_path, text, len, &out, diag);
+    if (out.failed) {
+      diag_fail(diag, "OOM", NULL, "out of memory");
+      return 1;
+    }
+    if ((out.len > 0u && fwrite(out.data, 1u, out.len, stdout) != out.len) || fflush(stdout) != 0) {
+      return diag_fail(diag, "IO", NULL, "cannot write check json") + 2;
+    }
+    return rc;
+  }
   /* export, rename and query read no file: the Machine holds the domain only. */
   int no_source = opt->command == CMD_EXPORT || opt->command == CMD_RENAME || opt->command == CMD_QUERY;
   if (!no_source && !read_source(arena, opt->prog_path, &text, &len, diag)) return 2;
@@ -679,6 +779,9 @@ static int run(const Options *opt, Arena *arena, Diag *diag) {
     case CMD_CHECK:
       puts("ok");
       return 0;
+    case CMD_FMT:
+    case CMD_MCP:
+      return 0;
     case CMD_EVAL:
       return eval_command(&machine, opt->entry, opt->args, opt->arg_count, stdout, stderr);
     case CMD_ADD:
@@ -688,7 +791,7 @@ static int run(const Options *opt, Arena *arena, Diag *diag) {
     case CMD_RENAME:
       return rename_command(opt, arena, &machine, diag);
     case CMD_QUERY:
-      return query_command(opt, diag);
+      return query_command(opt, arena, &machine, diag);
     case CMD_AMEND:
       return amend_command(opt, arena, &machine, diag);
     case CMD_IR:

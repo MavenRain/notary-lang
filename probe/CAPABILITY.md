@@ -236,10 +236,31 @@ below.
    fit in one word, so `F` needs a form with more than one word (`SPEC.md`
    section 5).
 7. The usage has no `fmt`, `mcp` or `serve` verb (section 1). S3 added `add`,
-   `export`, `rename` and `query`. The other verbs come in S10 and S11.
-8. No output is JSON or a database (section 5). `check --json` comes in
-   S10. `probe/sqlite-probe.c` (`make probe-sqlite`) tests the build of the
+   `export`, `rename` and `query`. S10 added `fmt` and `mcp` (the S10
+   summary below). S11 has the other verbs.
+8. No output is JSON or a database (section 5). S10 added `check
+   --json` (`docs/CHECK-JSON.md`). `probe/sqlite-probe.c` (`make probe-sqlite`) tests the build of the
    engine with TinyCC. SQLite 3.54.1 compiles in one tcc job (0.193 s,
    16.1 MB under the guard) when the flags have
    `-DSQLITE_DISABLE_INTRINSIC`. The probe prints `PROBE OK`, and it
    reports `foreign_keys 0` (`SPEC.md` O22).
+
+## S10 agent surface (2026-12-08)
+
+The probe of sections 1 to 10 is the S1 host. S10 added these
+capabilities, each in C99 on TinyCC with no new dependency:
+
+- A canonical formatter: `langc fmt [--check] PROG` (`src/fmt.c`). It
+  is a fixed point on 43 examples and 321 test programs, and it does
+  not change a definition hash.
+- JSON diagnostics: `langc check --json PROG` prints one
+  `notary-check-v1` line, with a hint for each of the 84 diagnostic
+  codes (`src/check_json.c`, `docs/CHECK-JSON.md`).
+- Agent queries: `langc query` has 8 read-only forms. `callers`, `type`
+  and `find-by-signature` are new, and `find-by-signature` reads the
+  index `defs_type`.
+- A stdio MCP server: `langc mcp` (`src/mcp.c`), protocol `2025-11-25`,
+  7 read-only tools, with a strict RFC 8259 reader (`src/jsonin.c`).
+- Document verifiers: `build/skilltool` checks the 5 examples of
+  `SKILL.md`, and `build/toktool` verifies the token table of
+  `docs/TOKENS.md` with no network.

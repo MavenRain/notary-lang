@@ -193,7 +193,8 @@ S3 rulings (2026-12-01, USER; `notary-lang-work/USER-ASK.md`):
   chunk order or of the version element turns it red. Each mutant turns a
   gate row red (8 of 8).
 
-`fmt`, `callers`, `type`, `find-by-signature` and `mcp` stay in S10.
+S10 added `fmt`, `callers`, `type`, `find-by-signature` and `mcp`
+(section 8).
 
 ## 4. The type formers
 
@@ -372,6 +373,42 @@ and O1 are in `docs/STATUS.md`). S8 mutants
 | `FUNDING.yml`, `funding.json`, `llms.txt`, `.well-known/ai-donate.json` | the repo root and `.github/` (Q-S1-14) |
 | AgentFund milestones, human channels | USER accounts; the repo lists them |
 
+S10 rulings. RULED 2026-12-07 (USER): the recommended answer for each
+question.
+
+- Q-S10-1 (`fmt`). A new printer of the surface syntax tree
+  (`src/fmt.c`): `langc fmt PROG` prints to stdout, and `--check` is
+  optional. The Q-S3-3 hash input (the binary Core tree of
+  `src/db/tree.c`) does not change, and `langc add` gives the same
+  hashes for a file and for its formatted text. The gate checks the
+  fixed point on all 43 `examples/` files and on each `test/` program
+  that parses.
+- Q-S10-2 (`check --json`). One line of v1 JSON on stdout (schema
+  `notary-check-v1`: `ok`, `counts` with `parsed`, `typed` and `laws`,
+  and `diagnostics` with `code`, `def`, `message` and `hint`). The exit
+  codes 0, 1 and 2 do not change. Each diagnostic code has one
+  deterministic hint (the ruling named 80 codes; S10 closed with 84).
+  `docs/CHECK-JSON.md` pins the additive-only stability rule.
+- Q-S10-3 (`query` and `mcp`). The query forms `callers HEX` (direct, 1
+  hop), `type HEX` (the type hash and the printed type) and
+  `find-by-signature` (a type expression or a 64-hex hash, through the
+  index `defs_type`). The MCP protocol is `2025-11-25` (the server
+  negotiates `2024-11-05` to `2025-11-25`), with the read-only tools
+  `check`, `fmt`, `query`, `callers`, `dependents`, `type` and
+  `find_by_signature`. The R1 limits are 1 MiB for each line and each
+  source, a depth of 32 and a 64 MiB arena for each request. The TinyCC
+  tool `build/mcptool` tests the server over stdin and stdout.
+- Q-S10-4 (the documents). `SKILL.md` has front matter and 5 graded,
+  checked examples in `examples/skill/`. `AGENTS.md` and the README
+  table are final. `docs/TOKENS.md` compares 4 matched tasks
+  (`test/tokens/`, in notary-lang, Python and Rust). The pure C99 TinyCC
+  tool `build/toktool` counts them with a deterministic ASCII
+  pre-tokenizer of the `cl100k` style, UTF-8 bytes and lines. The gate
+  verifies the table with no network, no Python and no node.
+
+The last 4 rows of the table are not S10 work. S11 has the registry
+entry, the OpenAPI description, the x402 endpoint and the funding files.
+
 ## 9. Slices
 
 | Slice | Deliverable | Gate row |
@@ -388,7 +425,7 @@ and O1 are in `docs/STATUS.md`). S8 mutants
 | S10 | `fmt`, `check --json`, `query`, `mcp`, `SKILL.md`, `AGENTS.md`, the README table, `docs/TOKENS.md` | `fmt` fixed point; MCP calls answer; the token table is reproducible |
 | S11 | Discovery and funding files, the OpenAPI description, the x402 endpoint, the registry entry | the 402 response carries the price; the files validate |
 
-Status 2026-12-07: slices S1 to S9 are complete (`SPEC.md` section 10).
+Status 2026-12-08: slices S1 to S10 are complete (`SPEC.md` section 10).
 S9 closed Q-S9-1 with a measured single-proof bound within `k <= 16`:
 `D_in 64`, `H 29`, `pop 32` gives 63,429 rows (at most 65,530), and `H
 30` gives 65,605 rows and a `GOV_PROOF` refusal. The S9 gate rows: 60
@@ -398,7 +435,18 @@ and `sattool`), 2 pinned outputs with 0 mismatches, 32 gov bad rows and
 25 gov check rows. Two S9 decisions are not USER rulings: D3 (the
 surface name `govAmend`, section 5) and D10 (the model load keeps one
 copy of the file and reads it in chunks of at most 64 KiB, so the E-8
-closed form did not change). S10 is next.
+closed form did not change).
+
+S10 closed Q-S10-1 to Q-S10-4 (section 8). The S10 gate rows: the `fmt`
+fixed point on 43 examples and 321 tests with 0 diffs, the `fmt` hash
+invariance on 38 fixtures with 0 mismatches, 14 `check --json` rows (2
+ok, 4 refused, 8 usage), 87 `query` checks, 43 MCP requests (21 tool
+calls, 22 error checks), 5 skill examples and a token table of 4 tasks
+x 3 languages with 0 drift. The S10 source audit fixed 12 findings, and
+the kill suite killed 28 of 28 mutants. The S10 decisions that are not
+USER rulings (D-U2-1, D-U2-2, D-U3-1 to D-U3-5 and D-U4-1 to D-U4-4)
+are in `docs/STATUS.md`. No question of section 10 belongs to S10. S11
+is next.
 
 ## 10. Open questions (later slices)
 

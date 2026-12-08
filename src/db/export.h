@@ -28,4 +28,9 @@ int export_program(sqlite3 *db, const Machine *m, Arena *arena, const char *dir,
    NULL) or 2 (no memory, TEXT NULL). */
 int export_text(sqlite3 *db, const Machine *m, Arena *arena, const unsigned char *keep, uint32_t keep_count, char **text, size_t *len, FILE *out);
 
+/* notary-lang S10 U3: decodes the 'type' row of TYPE_HASH in DB and prints
+   its guest surface text into ARENA. Gives 0 (*TEXT set), 1 (bad row or
+   refused shape; *SHAPE names it) or 2 (no memory). */
+int export_type_text(sqlite3 *db, const Machine *m, Arena *arena, const unsigned char type_hash[32], const char **text, const char **shape);
+
 #endif

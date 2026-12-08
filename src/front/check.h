@@ -32,5 +32,8 @@ int entry_of(Machine *m, const Value *type, Entry *out);
 /* Evaluates the definition NAME on ARGS and prints the result. Returns 0, 1
    after a diagnostic, or 2 after an EVAL_ARGS diagnostic. */
 int eval_command(Machine *m, const char *name, char *const *args, int arg_count, FILE *out, FILE *err);
+/* Counts ORIGIN_PROGRAM definitions in M whose type is a law (Path or Trunc1
+   codomain after Pi binders). Safe after a check_program refusal. */
+uint64_t check_law_count(Machine *m);
 
 #endif

@@ -1,0 +1,2 @@
+def fheXorGate : Sk -> Bool -> Bool -> Bool :=
+  fun (sk : Sk) (a b : Bool) => fheDecrypt sk (fheXor (fheBk sk) (fheEncrypt (fhePk sk) a) (fheEncrypt (fhePk sk) b))

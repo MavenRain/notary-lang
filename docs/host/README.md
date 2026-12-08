@@ -7,7 +7,8 @@ SP1 `v6.3.1` (S8).
 One C99 program, `build/langc`, holds the parser, the checker, the
 evaluator, the lowering to a first-order IR, the 5 run target writers,
 the circuit, FHE and MPC printers, and the Governance bundle target and
-R4 `amend` driver (S9).
+R4 `amend` driver (S9). It also holds the canonical formatter, the JSON
+diagnostic writer, the JSON reader and the stdio MCP server (S10).
 `$(CC)` links it with libtcc; TinyCC builds the other tools.
 
 ## Files
@@ -64,6 +65,13 @@ targets, its FHE and MPC targets, and its Governance target:
   `fixture.nmod` and `fixture.scorer`), `test/govcheck/`,
   `examples/gov.lang`, `test/db/s9-roundtrip.lang` and
   `test/ir/gov-val.lang`
+- the S10 agent surface files, tools and fixtures: `src/fmt.h`,
+  `src/fmt.c`, `src/check_json.h`, `src/check_json.c`, `src/jsonin.h`,
+  `src/jsonin.c`, `src/mcp.h`, `src/mcp.c`, `test/fmttool.c`,
+  `test/mcptool.c`, `test/skilltool.c`, `test/toktool.c`,
+  `examples/skill/g1.lang` to `g5.lang`, `test/tokens/` (4 tasks, each
+  as `.lang`, `.py` and `.rs`), `SKILL.md`, `AGENTS.md`,
+  `docs/CHECK-JSON.md` and `docs/TOKENS.md`
 - the differential files: `test/grid.awk`, `test/run-wasm.mjs` and
   `test/run-esm.mjs`. They run in the gate (see "Gate").
 - the build and gate files: `Makefile`, `test/gate.sh` and `PIN`
@@ -84,10 +92,11 @@ make check-clang
 `build/domain.c`. Then it builds `build/probe/sqlite3-cc.o` with `$(CC)`
 and links `build/langc` with `$(CC)` against `build/probe/sqlite3-cc.o`
 and `$(TCC_HOME)/lib/libtcc.a` (with `-DTCC_LIB_DIR` in `TCC_FLAGS`,
-because `libtcc.a` is Mach-O and a TinyCC link fails). The 16 tools
+because `libtcc.a` is Mach-O and a TinyCC link fails). The 20 tools
 `fronttool`, `pathtool`, `notraptool`, `ubtool`, `esmtool`, `dbtool`,
 `sattool`, `cirtool`, `fhetool`, `mpctool`, `s7checktool`, `rvtool`,
-`rvchecktool`, `govchecktool`, `govtool` and `sqlite-probe` stay on
+`rvchecktool`, `govchecktool`, `govtool`, `fmttool`, `mcptool`,
+`skilltool`, `toktool` and `sqlite-probe` stay on
 `$(TCC)`. The domain is part of the executable.
 `check-clang` compiles the same sources with
 `cc -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only`.
@@ -135,11 +144,35 @@ build/langc [--db PATH] export DIR
 build/langc [--db PATH] rename OLD NEW
 build/langc [--db PATH] query FORM ARG
 build/langc [--db PATH] --model PATH --scorer PATH amend PROG
+build/langc fmt [--check] PROG
+build/langc [--kit] check --json PROG
+build/langc [--kit] [--db PATH] mcp
 ```
 
 `add`, `export`, `rename`, `query` and `amend` use the codebase database
 (`--db PATH`, default `notary.db` in the current directory). The README
-section "Codebase verbs" gives each verb and the 5 query forms.
+section "Codebase verbs" gives each verb and the 8 query forms (the 5
+forms of S3 and the S10 forms `callers HEX`, `type HEX` and
+`find-by-signature ARG`).
+
+The S10 agent verbs:
+
+- `fmt [--check] PROG` prints the canonical text of `PROG` on stdout.
+  The exit status is 0 for a canonical file, 1 for a refusal or for
+  `FMT_DIFF` with `--check`, and 2 for `IO` or `USAGE`. `langc add`
+  gives the same hashes for a file and for its formatted text.
+- `check --json PROG` prints one `notary-check-v1` JSON line on stdout
+  (`schema`, `ok`, `counts` and `diagnostics`, with one hint for each of
+  the 84 diagnostic codes). `docs/CHECK-JSON.md` gives the schema. The
+  exit status does not change.
+- `mcp` is a stdio MCP server: newline-delimited JSON-RPC 2.0, protocol
+  version `2025-11-25` (it also negotiates `2025-06-18`, `2025-03-26`
+  and `2024-11-05`). The 7 read-only tools are `check`, `fmt`, `query`,
+  `callers`, `dependents`, `type` and `find_by_signature`. The limits
+  are 1 MiB for each line, 16 MiB of query output and a 64 MiB arena for
+  each request. The JSON reader is strict RFC 8259 with a depth limit of
+  32. The server does not create a database that is missing, and a
+  broken pipe gives exit 2.
 `--model PATH` and `--scorer PATH` are global options. `build --gov OUT`
 and `amend` require both flags; omitting either gives `USAGE` (exit 2).
 Passing `--model` or `--scorer` to any other command or build target
@@ -399,6 +432,13 @@ how to replace the sample domain.
 | `gov bytes: 2 outputs pinned, 0 mismatches` | the SHA-256 digests of 2 generated `--gov` bundles match their pins (deterministic output) |
 | `gov bad rows: 32 checked` | `build/govtool` refuses the negative fixtures of `test/govcheck/expect.txt` and runtime bundle mutations across all 7 `GOV_*` codes |
 | `gov check rows: 25 checked` | `build/govchecktool --check-rows` verifies 25 in-process checks of E-8 peak memory, single-copy streaming load and `GovProof` bounds |
+| `fmt fixed point: 43 examples / 321 tests / 0 diffs` | `build/fmttool` checks the unit printer and the fixed point of 43 examples and 321 test programs that parse; `langc fmt` checks 42 top-level examples with `langc check`, `--check`, lex and `IO` faults |
+| `fmt hash invariance: 38 fixtures / 0 mismatches` | `langc add` gives the same hashes for each fixture and for its formatted text |
+| `check json: 2 ok / 4 refused / 8 usage` | `langc check --json` prints one valid `notary-check-v1` line for 2 accepted programs and 4 refusals (lex, parse, type and missing-file `IO`), and 8 `--json` and `fmt --check` usage rows give exit 2 |
+| `query s10: 87 checks` | the `query` forms `callers`, `type` and `find-by-signature` give the expected rows and refusals |
+| `mcp: 43 requests / 21 tool calls / 22 error checks` | `build/mcptool` drives `langc mcp` over stdin and stdout (the gate also checks the 16 MiB limit of query output) |
+| `skill examples: 5 checked` | `build/skilltool` checks `SKILL.md` against `examples/skill/g1.lang` to `g5.lang` byte for byte, with 8 negative checks |
+| `tokens: 4 tasks x 3 langs verified (0 drift)` | `langc check` and `langc fmt --check` pass on the 4 `.lang` tasks, and `build/toktool --verify` checks the 12 files of `test/tokens/` against `docs/TOKENS.md`, with 5 negative checks and the checks of rules 1 to 7 |
 | `gate: 0 failures` | the sum of all failures of `test/gate.sh` |
 | `review regressions: passed` | `test/review.sh` passes |
 | `domain regressions: passed` | `build/fronttool` (the domain declaration rows) passes |

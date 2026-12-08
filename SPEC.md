@@ -562,6 +562,34 @@ negative E-5 and E-6 rows in `build/s7checktool` (13 FHE and 31 MPC).
 S7 adds 2 circuit refusals also (`test/circuit-bad/fhe.lang`,
 `test/circuit-bad/mpc.lang`), so the gate has 18.
 
+The agent surface (S10, Q-S10-1 to Q-S10-4):
+
+- `langc fmt [--check] PROG` prints the one canonical text of a
+  program. The printer works on the surface syntax tree. The definition
+  hash does not change: `langc add` gives the same hashes for a file
+  and for its formatted text. With `--check`, a file that is not
+  canonical gets `FMT_DIFF` and exit 1.
+- `langc [--kit] check --json PROG` prints one JSON line of the schema
+  `notary-check-v1`: `schema`, `ok`, `counts` (`parsed`, `typed`,
+  `laws`) and `diagnostics` (`code`, `def`, `message`, `hint`). Each of
+  the 84 diagnostic codes has one hint. A later version can add fields
+  only (`docs/CHECK-JSON.md`).
+- `langc [--db PATH] query FORM ARG` has 8 read-only forms: `name`,
+  `hash`, `refs`, `dependents` and `history` (S3), and `callers HEX`,
+  `type HEX` and `find-by-signature ARG` (S10). `find-by-signature`
+  accepts a 64-hex type hash or a closed type expression.
+- `langc [--kit] [--db PATH] mcp` is an MCP server on stdin and stdout
+  (newline-delimited JSON-RPC 2.0, protocol version `2025-11-25`). Its
+  7 tools are read-only: `check`, `fmt`, `query`, `callers`,
+  `dependents`, `type` and `find_by_signature`. The limits are 1 MiB
+  for each line, a JSON depth of 32, 16 MiB of query output and a 64
+  MiB arena for each request.
+- `SKILL.md` teaches the language with 5 graded examples that the gate
+  checks (`examples/skill/`). `AGENTS.md` gives the rules for an agent.
+- `docs/TOKENS.md` compares 4 tasks in notary-lang, Python and Rust.
+  `build/toktool` counts pieces with a documented ASCII pre-tokenizer,
+  and the gate verifies the table.
+
 ## 9. Open items
 
 O1 to O14 are the questions Q-S1-1 to Q-S1-14. `docs/PLAN.md` section 1
@@ -782,4 +810,19 @@ valid gov bundles (`govtool` and `sattool`), 2 pinned gov outputs with
 0 mismatches, 32 gov bad rows and 25 gov check rows. The S6 and S7 rows
 pass with 0 failures. The decisions D3 (the surface name `govAmend`)
 and D10 (the single-copy model load) are not USER rulings, and they are
-in `docs/STATUS.md` with the open items of S8. S10 is next.
+in `docs/STATUS.md` with the open items of S8.
+
+Status 2026-12-08: S10 is complete. The USER ruled Q-S10-1 to Q-S10-4.
+The host has the canonical formatter (`langc fmt`), the
+`notary-check-v1` JSON diagnostics with a hint for each of the 84
+codes, the query forms `callers`, `type` and `find-by-signature`, the
+stdio MCP server with 7 read-only tools, `SKILL.md`, `AGENTS.md` and
+`docs/TOKENS.md` (section 8). The source audit found 12 findings, and
+each has a fix and a regression test. Each of the 28 mutants of the S10
+kill suite turns a row red. The S10 gate rows: the `fmt` fixed point on
+43 examples and 321 tests with 0 diffs, the `fmt` hash invariance on 38
+fixtures with 0 mismatches, 14 `check --json` rows, 87 `query` checks,
+43 MCP requests, 5 skill examples and a token table of 4 tasks x 3
+languages with 0 drift. The rows of S1 to S9 pass with 0 failures. The
+S10 decisions that are not USER rulings are in `docs/STATUS.md`. S11 is
+next.

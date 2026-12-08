@@ -1,0 +1,2 @@
+def sum42 : U64 :=
+  u64Add 40 2 fits

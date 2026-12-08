@@ -1,0 +1,11 @@
+def leaf0 : Bytes 1 :=
+  0x2a
+
+def log1 : Log Sha256 :=
+  logAppend Sha256 1 (logEmpty Sha256) leaf0 fits
+
+def root1 : Root Sha256 :=
+  logRoot Sha256 log1
+
+def inc1 : Bool :=
+  verifyInclusion Sha256 root1 (mkInclusion Sha256 0 1 (fmUnit (Digest Sha256))) 1 leaf0

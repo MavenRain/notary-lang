@@ -1,0 +1,11 @@
+def sqRel : F BN254 -> F BN254 -> Type 0 :=
+  fun (p w : F BN254) => Path (F BN254) (fMul BN254 w w) p
+
+def sqStmt : Stmt (F BN254) :=
+  mkStmt (F BN254) 9
+
+def sqProof : Proof :=
+  zkProve (F BN254) (F BN254) sqRel sqStmt (mkWitness (F BN254) 3) refl
+
+def sqOk : Bool :=
+  zkVerify (F BN254) (F BN254) sqRel sqStmt sqProof

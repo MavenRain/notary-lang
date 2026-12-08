@@ -1085,3 +1085,69 @@ int export_text(sqlite3 *db, const Machine *m, Arena *arena, const unsigned char
   if (rc != 0) free(buf.text);
   return rc;
 }
+
+int export_type_text(sqlite3 *db, const Machine *m, Arena *arena, const unsigned char type_hash[32], const char **text, const char **shape) {
+  uint32_t count = 0;
+  ExName *names = NULL;
+  const ExNode *type = NULL;
+  ExBuf buf = {NULL, 0, 0, 0};
+  ExPrinter p;
+  char *copy = NULL;
+  int in_tx = 0;
+  *text = NULL;
+  *shape = NULL;
+  if (sqlite3_get_autocommit(db) != 0) {
+    if (sqlite3_exec(db, "BEGIN", NULL, NULL, NULL) != SQLITE_OK) {
+      *shape = "begin read";
+      return 1;
+    }
+    in_tx = 1;
+  }
+  if (!ex_count_names(db, &count)) {
+    if (in_tx) sqlite3_exec(db, "ROLLBACK", NULL, NULL, NULL);
+    *shape = "names read";
+    return 1;
+  }
+  names = arena_alloc(arena, sizeof *names * ((size_t)count + 1u));
+  if (names == NULL) {
+    if (in_tx) sqlite3_exec(db, "ROLLBACK", NULL, NULL, NULL);
+    return 2;
+  }
+  if (!ex_load_names(db, arena, names, count)) {
+    if (in_tx) sqlite3_exec(db, "ROLLBACK", NULL, NULL, NULL);
+    *shape = "names read";
+    return 1;
+  }
+  type = ex_tree_row(db, arena, type_hash, "type", NULL);
+  if (in_tx) sqlite3_exec(db, "ROLLBACK", NULL, NULL, NULL);
+  if (type == NULL) {
+    *shape = "bad type row";
+    return 1;
+  }
+  memset(&p, 0, sizeof p);
+  p.m = m;
+  p.arena = arena;
+  p.names = names;
+  p.name_count = count;
+  p.out = &buf;
+  p.root_type = type;
+  p.binder_cap = ex_count(type) + 1u;
+  p.binders = arena_alloc(arena, sizeof *p.binders * (size_t)p.binder_cap);
+  if (p.binders == NULL) return 2;
+  if (!ex_print(&p, type, EX_LV_TERM)) {
+    int oom = buf.failed || (p.shape != NULL && strcmp(p.shape, "no memory") == 0);
+    free(buf.text);
+    if (oom) return 2;
+    *shape = p.shape != NULL ? p.shape : "no surface form";
+    return 1;
+  }
+  if (buf.failed) {
+    free(buf.text);
+    return 2;
+  }
+  copy = arena_strndup(arena, buf.text != NULL ? buf.text : "", buf.len);
+  free(buf.text);
+  if (copy == NULL) return 2;
+  *text = copy;
+  return 0;
+}

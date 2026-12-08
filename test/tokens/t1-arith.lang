@@ -1,0 +1,2 @@
+def safeAddDiv : U64 -> U64 -> U64 -> Option U64 :=
+  fun (a b c : U64) => bind (addFits a b) (fun (w : AddFits a b) => bind (nonZero c) (fun (d : NonZero U64) => some (u64Div (u64Add a b w) d)))

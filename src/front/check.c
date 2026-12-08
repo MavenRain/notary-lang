@@ -6821,3 +6821,32 @@ static uint32_t find_family(const Machine *m, const char *name) {
 static int is_family(const Value *t, uint32_t family) {
   return t != NULL && val_is(t, OP_FAMILY) && t->inst == family;
 }
+
+uint64_t check_law_count(Machine *m) {
+  uint32_t trunc;
+  uint32_t i;
+  uint64_t count = 0u;
+  uint64_t saved_fuel;
+  unsigned saved_depth;
+  const char *saved_def;
+  if (m == NULL || m->defs == NULL)
+    return 0u;
+  trunc = m->families == NULL ? NO_FAMILY : find_family(m, "Trunc1");
+  saved_fuel = m->fuel;
+  saved_depth = m->depth;
+  saved_def = m->def;
+  for (i = 0u; i < m->def_count; i++) {
+    const DefInfo *info = &m->defs[i];
+    if (info->origin != ORIGIN_PROGRAM || info->body == NULL || info->type == NULL)
+      continue;
+    m->fuel = EVAL_FUEL_STEPS;
+    m->depth = 0u;
+    m->def = info->name;
+    if (law_type(m, 0u, trunc, info->type))
+      count++;
+  }
+  m->fuel = saved_fuel;
+  m->depth = saved_depth;
+  m->def = saved_def;
+  return count;
+}

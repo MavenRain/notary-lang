@@ -2216,6 +2216,592 @@ if [ "$status" -ne 0 ] || [ "$g4okrows" -ne 25 ] || [ "$last" != "gov check rows
 fi
 echo "gov check rows: $g4okrows checked"
 
+# S10 U2: canonical formatter, hash invariance, and check --json.
+u2_fdiff=0
+status=0
+got=$(build/fmttool unit 2>&1) || status=$?
+if [ "$status" -ne 0 ] || [ "$got" != "fmttool unit: ok" ]; then
+  echo "FAIL fmttool unit: exit $status: $got"
+  fail=$((fail + 1))
+  u2_fdiff=$((u2_fdiff + 1))
+fi
+
+u2_ex_list=$(rg --files examples | rg '\.lang$' | rg -v '^examples/skill/' | LC_ALL=C sort)
+status=0
+got=$(build/fmttool fixed $u2_ex_list 2>&1) || status=$?
+if [ "$status" -ne 0 ] || [ "$got" != "43 files / 0 skipped / 0 diffs" ]; then
+  echo "FAIL fmttool fixed examples: exit $status: $got"
+  fail=$((fail + 1))
+  u2_fdiff=$((u2_fdiff + 1))
+fi
+
+u2_ts_list=$(rg --files test | rg '\.lang$' | rg -v '^test/tokens/' | LC_ALL=C sort)
+status=0
+got=$(build/fmttool fixed $u2_ts_list 2>&1) || status=$?
+if [ "$status" -ne 0 ] || [ "$got" != "321 files / 20 skipped / 0 diffs" ]; then
+  echo "FAIL fmttool fixed test: exit $status: $got"
+  fail=$((fail + 1))
+  u2_fdiff=$((u2_fdiff + 1))
+fi
+
+u2_ex_chk=0
+for prog in examples/*.lang; do
+  if build/langc fmt "$prog" >"$tmp/u2-ex.lang" 2>"$tmp/u2-ex.err"; then
+    out=$(build/langc $(kit examples/kit.txt "${prog#examples/}") check "$tmp/u2-ex.lang" 2>&1) || true
+    if [ "$out" != "ok" ]; then
+      echo "FAIL fmt+check $prog: $out"
+      fail=$((fail + 1))
+      u2_fdiff=$((u2_fdiff + 1))
+    fi
+  else
+    echo "FAIL fmt $prog: $(head -n 1 "$tmp/u2-ex.err")"
+    fail=$((fail + 1))
+    u2_fdiff=$((u2_fdiff + 1))
+  fi
+  u2_ex_chk=$((u2_ex_chk + 1))
+done
+if [ "$u2_ex_chk" -ne 42 ]; then
+  echo "FAIL fmt+check examples count: expected 42, got $u2_ex_chk"
+  fail=$((fail + 1))
+  u2_fdiff=$((u2_fdiff + 1))
+fi
+
+build/langc fmt examples/functions.lang >"$tmp/u2-canon.lang" 2>"$tmp/u2-fc.err"
+status=0
+build/langc fmt --check "$tmp/u2-canon.lang" >"$tmp/u2-fc.out" 2>"$tmp/u2-fc.err" || status=$?
+if [ "$status" -ne 0 ] || [ -s "$tmp/u2-fc.out" ] || [ -s "$tmp/u2-fc.err" ]; then
+  echo "FAIL fmt --check canonical: exit $status"
+  fail=$((fail + 1))
+  u2_fdiff=$((u2_fdiff + 1))
+fi
+
+printf 'def a : U64 := 1\n' >"$tmp/u2-noncanon.lang"
+status=0
+build/langc fmt --check "$tmp/u2-noncanon.lang" >"$tmp/u2-fc.out" 2>"$tmp/u2-fc.err" || status=$?
+first=$(head -n 1 "$tmp/u2-fc.err")
+if [ "$status" -ne 1 ] || [ -s "$tmp/u2-fc.out" ] || [ "$first" != "langc: FMT_DIFF: -: $tmp/u2-noncanon.lang is not in the canonical form" ]; then
+  echo "FAIL fmt --check noncanonical: exit $status: $first"
+  fail=$((fail + 1))
+  u2_fdiff=$((u2_fdiff + 1))
+fi
+
+printf 'def a : U64 := 0xGG\n' >"$tmp/u2-badlex.lang"
+status=0
+build/langc fmt "$tmp/u2-badlex.lang" >"$tmp/u2-fc.out" 2>"$tmp/u2-fc.err" || status=$?
+first=$(head -n 1 "$tmp/u2-fc.err")
+case "$status:$first" in
+  "1:langc: LEX_CHAR: -: "*) ;;
+  *) echo "FAIL fmt lex refusal: exit $status: $first"; fail=$((fail + 1)); u2_fdiff=$((u2_fdiff + 1)) ;;
+esac
+
+status=0
+build/langc fmt "$tmp/u2-no-such.lang" >"$tmp/u2-fc.out" 2>"$tmp/u2-fc.err" || status=$?
+first=$(head -n 1 "$tmp/u2-fc.err")
+case "$status:$first" in
+  "2:langc: IO: -: "*) ;;
+  *) echo "FAIL fmt io fault: exit $status: $first"; fail=$((fail + 1)); u2_fdiff=$((u2_fdiff + 1)) ;;
+esac
+echo "fmt fixed point: 43 examples / 321 tests / $u2_fdiff diffs"
+
+u2_hi_n=0
+u2_hi_diff=0
+if command -v sqlite3 >/dev/null 2>&1; then
+  for u2_f in $(rg --files test/db | rg '\.lang$' | LC_ALL=C sort) examples/*.lang; do
+    case "$u2_f" in
+      examples/*.lang)
+        if [ -n "$(kit examples/kit.txt "${u2_f#examples/}")" ]; then
+          continue
+        fi
+        ;;
+    esac
+    u2_hi_n=$((u2_hi_n + 1))
+    u2_dba="$tmp/u2-hi-a-$u2_hi_n.db"
+    u2_dbb="$tmp/u2-hi-b-$u2_hi_n.db"
+    if ! build/langc --db "$u2_dba" add "$u2_f" >/dev/null 2>&1 ||
+       ! build/langc fmt "$u2_f" >"$tmp/u2-hi.lang" 2>/dev/null ||
+       ! build/langc --db "$u2_dbb" add "$tmp/u2-hi.lang" >/dev/null 2>&1; then
+      echo "FAIL fmt hash invariance run: $u2_f"
+      fail=$((fail + 1))
+      u2_hi_diff=$((u2_hi_diff + 1))
+      continue
+    fi
+    u2_ra=$(sqlite3 "$u2_dba" "SELECT namespace, name, hex(hash) FROM names ORDER BY 1, 2")
+    u2_rb=$(sqlite3 "$u2_dbb" "SELECT namespace, name, hex(hash) FROM names ORDER BY 1, 2")
+    if [ -z "$u2_ra" ] || [ "$u2_ra" != "$u2_rb" ]; then
+      echo "FAIL fmt hash invariance mismatch: $u2_f"
+      fail=$((fail + 1))
+      u2_hi_diff=$((u2_hi_diff + 1))
+    fi
+  done
+  if [ "$u2_hi_n" -ne 38 ]; then
+    echo "FAIL fmt hash invariance count: expected 38, got $u2_hi_n"
+    fail=$((fail + 1))
+  fi
+else
+  echo "FAIL fmt hash invariance: no sqlite3 CLI"
+  fail=$((fail + 1))
+  u2_hi_diff=1
+fi
+echo "fmt hash invariance: $u2_hi_n fixtures / $u2_hi_diff mismatches"
+
+u2_cj_ok=0
+u2_cj_ref=0
+u2_cj_use=0
+
+u2_cj_expect() {
+  u2_c_tag=$1
+  u2_c_rc=$2
+  u2_c_want=$3
+  u2_c_err=$4
+  shift 4
+  status=0
+  "$@" >"$tmp/u2-cj.out" 2>"$tmp/u2-cj.err" || status=$?
+  u2_c_got=$(cat "$tmp/u2-cj.out")
+  u2_c_first=$(head -n 1 "$tmp/u2-cj.err")
+  if [ "$status" -ne "$u2_c_rc" ] || [ "$u2_c_got" != "$u2_c_want" ]; then
+    echo "FAIL check json $u2_c_tag: want rc=$u2_c_rc [$u2_c_want], got rc=$status [$u2_c_got]"
+    fail=$((fail + 1))
+    return 0
+  fi
+  if [ -n "$u2_c_want" ]; then
+    u2_c_lines=$(wc -l <"$tmp/u2-cj.out" | tr -d ' ')
+    if [ "$u2_c_lines" -ne 1 ]; then
+      echo "FAIL check json $u2_c_tag: want 1 line + LF, got $u2_c_lines lines"
+      fail=$((fail + 1))
+    fi
+  elif [ -s "$tmp/u2-cj.out" ]; then
+    echo "FAIL check json $u2_c_tag: expected empty stdout"
+    fail=$((fail + 1))
+  fi
+  if [ -z "$u2_c_err" ]; then
+    if [ -s "$tmp/u2-cj.err" ]; then
+      echo "FAIL check json $u2_c_tag: expected empty stderr, got $u2_c_first"
+      fail=$((fail + 1))
+    fi
+  else
+    case "$u2_c_first" in
+      "$u2_c_err"*) ;;
+      *) echo "FAIL check json $u2_c_tag stderr: want [$u2_c_err*], got [$u2_c_first]"; fail=$((fail + 1)) ;;
+    esac
+  fi
+}
+
+u2_cj_expect laws-ok 0 \
+  '{"schema":"notary-check-v1","ok":true,"counts":{"parsed":21,"typed":21,"laws":17},"diagnostics":[]}' \
+  "" build/langc --kit check --json examples/laws.lang
+u2_cj_ok=$((u2_cj_ok + 1))
+
+printf 'def v : U64 := 1\ndef p : Path U64 1 1 := refl\n' >"$tmp/u2-cj-ok.lang"
+u2_cj_expect guest-ok 0 \
+  '{"schema":"notary-check-v1","ok":true,"counts":{"parsed":2,"typed":2,"laws":1},"diagnostics":[]}' \
+  "" build/langc check --json "$tmp/u2-cj-ok.lang"
+u2_cj_ok=$((u2_cj_ok + 1))
+
+printf 'def a : U64 := 0xGG\n' >"$tmp/u2-cj-lex.lang"
+u2_cj_expect lex-refuse 1 \
+  "{\"schema\":\"notary-check-v1\",\"ok\":false,\"counts\":{\"parsed\":0,\"typed\":0,\"laws\":0},\"diagnostics\":[{\"code\":\"LEX_CHAR\",\"def\":\"\",\"message\":\"$tmp/u2-cj-lex.lang:1:16: a hex literal needs at least one lowercase hex digit after 0x\",\"hint\":\"Remove the unexpected character or use lowercase hex digits after 0x.\"}]}" \
+  "langc: LEX_CHAR: -: " build/langc check --json "$tmp/u2-cj-lex.lang"
+u2_cj_ref=$((u2_cj_ref + 1))
+
+printf 'def := 1\n' >"$tmp/u2-cj-parse.lang"
+u2_cj_expect parse-refuse 1 \
+  "{\"schema\":\"notary-check-v1\",\"ok\":false,\"counts\":{\"parsed\":0,\"typed\":0,\"laws\":0},\"diagnostics\":[{\"code\":\"PARSE_EXPECT\",\"def\":\"\",\"message\":\"$tmp/u2-cj-parse.lang:1:5: expected a definition name, found ':='\",\"hint\":\"Fix the syntax error at the reported line and column to match the expected token.\"}]}" \
+  "langc: PARSE_EXPECT: -: " build/langc check --json "$tmp/u2-cj-parse.lang"
+u2_cj_ref=$((u2_cj_ref + 1))
+
+printf 'def p : Path U64 1 1 := refl\ndef bad : U64 := true\n' >"$tmp/u2-cj-check.lang"
+u2_cj_expect check-refuse 1 \
+  '{"schema":"notary-check-v1","ok":false,"counts":{"parsed":2,"typed":1,"laws":1},"diagnostics":[{"code":"TYPE_MISMATCH","def":"bad","message":"expected a term of type U64, found a term of type Bool","hint":"Change the term or its declared type annotation so both normalize to the same type."}]}' \
+  "langc: TYPE_MISMATCH: bad: " build/langc check --json "$tmp/u2-cj-check.lang"
+u2_cj_ref=$((u2_cj_ref + 1))
+
+u2_cj_expect io-fault 2 \
+  "{\"schema\":\"notary-check-v1\",\"ok\":false,\"counts\":{\"parsed\":0,\"typed\":0,\"laws\":0},\"diagnostics\":[{\"code\":\"IO\",\"def\":\"\",\"message\":\"cannot open $tmp/u2-cj-missing.lang\",\"hint\":\"Verify that the input and output paths exist and have the required permissions.\"}]}" \
+  "langc: IO: -: " build/langc check --json "$tmp/u2-cj-missing.lang"
+u2_cj_ref=$((u2_cj_ref + 1))
+
+u2_cj_expect usage-dup-json 2 "" "langc: USAGE: -: duplicate --json" build/langc check --json --json examples/laws.lang
+u2_cj_use=$((u2_cj_use + 1))
+u2_cj_expect usage-json-nopath 2 "" "langc: USAGE: -: check --json needs a program path" build/langc check --json
+u2_cj_use=$((u2_cj_use + 1))
+u2_cj_expect usage-json-after 2 "" "langc: USAGE: -: too many arguments" build/langc check examples/laws.lang --json
+u2_cj_use=$((u2_cj_use + 1))
+u2_cj_expect usage-json-fmt 2 "" "langc: USAGE: -: --json is valid only with check" build/langc fmt --json examples/laws.lang
+u2_cj_use=$((u2_cj_use + 1))
+u2_cj_expect usage-json-eval 2 "" "langc: USAGE: -: --json is valid only with check" build/langc eval examples/functions.lang id --json
+u2_cj_use=$((u2_cj_use + 1))
+u2_cj_expect usage-dup-check 2 "" "langc: USAGE: -: duplicate --check" build/langc fmt --check --check examples/laws.lang
+u2_cj_use=$((u2_cj_use + 1))
+u2_cj_expect usage-check-out 2 "" "langc: USAGE: -: --check is valid only with fmt" build/langc check --check examples/laws.lang
+u2_cj_use=$((u2_cj_use + 1))
+u2_cj_expect usage-check-after 2 "" "langc: USAGE: -: too many arguments" build/langc fmt examples/laws.lang --check
+u2_cj_use=$((u2_cj_use + 1))
+
+echo "check json: $u2_cj_ok ok / $u2_cj_ref refused / $u2_cj_use usage"
+
+# S10 U3: query forms (callers, type, find-by-signature)
+u3_q_n=0
+u3_q_db="$tmp/u3-query.db"
+printf 'def a1 : U64 := 1\ndef a2 : U64 := a1\ndef a3 : U64 := a2\ndef f1 : U64 -> U64 := fun (x : U64) => x\ndef f2 : U64 -> U64 := fun (x : U64) => a1\n' >"$tmp/u3-hop.lang"
+if ! build/langc --db "$u3_q_db" add test/db/base.lang >"$tmp/u3-add1.out" 2>"$tmp/u3-add1.err" \
+  || ! build/langc --db "$u3_q_db" add "$tmp/u3-hop.lang" >"$tmp/u3-add2.out" 2>"$tmp/u3-add2.err"; then
+  echo "FAIL query s10: db seed failed"
+  fail=$((fail + 1))
+else
+  u3_q_sha1=$(shasum "$u3_q_db" | awk '{print $1}')
+  u3_q_names="Bit swap pick a1 a2 a3 f1 f2"
+  for u3_q_nm in $u3_q_names; do
+    u3_q_h=$(build/langc --db "$u3_q_db" query name "$u3_q_nm" | awk -F'"' '{print $8}')
+    printf '%s %s\n' "$u3_q_nm" "$u3_q_h" >>"$tmp/u3-hashes.txt"
+    build/langc --db "$u3_q_db" query refs "$u3_q_h" >"$tmp/u3-refs-$u3_q_nm.out"
+    build/langc --db "$u3_q_db" query callers "$u3_q_h" >"$tmp/u3-callers-$u3_q_nm.out"
+  done
+
+  # Dual of refs and callers over every ordered pair (u, v)
+  for u3_q_u in $u3_q_names; do
+    u3_q_hu=$(awk -v k="$u3_q_u" '$1==k {print $2}' "$tmp/u3-hashes.txt")
+    for u3_q_v in $u3_q_names; do
+      u3_q_hv=$(awk -v k="$u3_q_v" '$1==k {print $2}' "$tmp/u3-hashes.txt")
+      u3_q_in_r=0
+      u3_q_in_c=0
+      if rg -q -F "\"hash\":\"$u3_q_hv\"" "$tmp/u3-refs-$u3_q_u.out"; then u3_q_in_r=1; fi
+      if rg -q -F "\"hash\":\"$u3_q_hu\"" "$tmp/u3-callers-$u3_q_v.out"; then u3_q_in_c=1; fi
+      if [ "$u3_q_in_r" -ne "$u3_q_in_c" ]; then
+        echo "FAIL query s10 dual: $u3_q_u -> $u3_q_v refs=$u3_q_in_r callers=$u3_q_in_c"
+        fail=$((fail + 1))
+      fi
+      u3_q_n=$((u3_q_n + 1))
+    done
+  done
+
+  # Direct callers of a1 (a2 and f2 only, not a3) vs transitive dependents (a2, a3, f2)
+  u3_q_ha1=$(awk '$1=="a1" {print $2}' "$tmp/u3-hashes.txt")
+  u3_q_a1_c=$(awk -F'"' '{print $4}' "$tmp/u3-callers-a1.out" | tr '\n' ',')
+  if [ "$u3_q_a1_c" != "a2,f2," ]; then
+    echo "FAIL query s10 callers a1: got [$u3_q_a1_c]"
+    fail=$((fail + 1))
+  fi
+  u3_q_n=$((u3_q_n + 1))
+  u3_q_a1_d=$(build/langc --db "$u3_q_db" query dependents "$u3_q_ha1" | awk -F'"' '{print $4}' | tr '\n' ',')
+  if [ "$u3_q_a1_d" != "a2,a3,f2," ]; then
+    echo "FAIL query s10 dependents a1: got [$u3_q_a1_d]"
+    fail=$((fail + 1))
+  fi
+  u3_q_n=$((u3_q_n + 1))
+
+  # type text matches expected surface type for named defs
+  u3_q_check_type() {
+    u3_q_ct_nm=$1
+    u3_q_ct_want=$2
+    u3_q_ct_h=$(awk -v k="$u3_q_ct_nm" '$1==k {print $2}' "$tmp/u3-hashes.txt")
+    u3_q_ct_out=$(build/langc --db "$u3_q_db" query type "$u3_q_ct_h")
+    u3_q_ct_got=$(printf '%s' "$u3_q_ct_out" | awk -F'"type_text":"' '{print $2}' | awk -F'"' '{print $1}')
+    if [ "$u3_q_ct_got" != "$u3_q_ct_want" ]; then
+      echo "FAIL query s10 type $u3_q_ct_nm: want [$u3_q_ct_want], got [$u3_q_ct_got]"
+      fail=$((fail + 1))
+    fi
+    u3_q_n=$((u3_q_n + 1))
+  }
+  u3_q_check_type Bit "Type 0"
+  u3_q_check_type swap "Sum Unit Unit -> Sum Unit Unit"
+  u3_q_check_type pick "Sum Unit Unit -> Sum Unit Unit -> Sum Unit Unit"
+  u3_q_check_type a1 "U64"
+  u3_q_check_type f1 "U64 -> U64"
+
+  # find-by-signature: hex form equals text form (single and multi-match)
+  u3_q_hbit=$(awk '$1=="Bit" {print $2}' "$tmp/u3-hashes.txt")
+  u3_q_thbit=$(build/langc --db "$u3_q_db" query type "$u3_q_hbit" | awk -F'"' '{print $8}')
+  u3_q_fbs_h1=$(build/langc --db "$u3_q_db" query find-by-signature "$u3_q_thbit")
+  u3_q_fbs_t1=$(build/langc --db "$u3_q_db" query find-by-signature "Type 0")
+  if [ "$u3_q_fbs_h1" != "$u3_q_fbs_t1" ] || ! printf '%s' "$u3_q_fbs_h1" | rg -q -F '"name":"Bit"'; then
+    echo "FAIL query s10 find-by-signature Type 0 mismatch"
+    fail=$((fail + 1))
+  fi
+  u3_q_n=$((u3_q_n + 1))
+
+  u3_q_hf1=$(awk '$1=="f1" {print $2}' "$tmp/u3-hashes.txt")
+  u3_q_thf1=$(build/langc --db "$u3_q_db" query type "$u3_q_hf1" | awk -F'"' '{print $8}')
+  u3_q_thf1_up=$(printf '%s' "$u3_q_thf1" | tr 'a-f' 'A-F')
+  u3_q_fbs_h2=$(build/langc --db "$u3_q_db" query find-by-signature "$u3_q_thf1_up")
+  u3_q_fbs_t2=$(build/langc --db "$u3_q_db" query find-by-signature "U64 -> U64")
+  if [ "$u3_q_fbs_h2" != "$u3_q_fbs_t2" ] || [ "$(printf '%s\n' "$u3_q_fbs_t2" | wc -l | tr -d ' ')" -ne 2 ]; then
+    echo "FAIL query s10 find-by-signature U64 -> U64 mismatch"
+    fail=$((fail + 1))
+  fi
+  u3_q_n=$((u3_q_n + 1))
+
+  # 0-row cases (text and hex) exit 0 with empty stdout
+  u3_q_rc=0
+  u3_q_z1=$(build/langc --db "$u3_q_db" query find-by-signature "Bool -> Bool" 2>"$tmp/u3-z1.err") || u3_q_rc=$?
+  if [ "$u3_q_rc" -ne 0 ] || [ -n "$u3_q_z1" ] || [ -s "$tmp/u3-z1.err" ]; then
+    echo "FAIL query s10 find-by-signature 0-row text: rc=$u3_q_rc out=[$u3_q_z1]"
+    fail=$((fail + 1))
+  fi
+  u3_q_n=$((u3_q_n + 1))
+
+  u3_q_zhash="0000000000000000000000000000000000000000000000000000000000000000"
+  u3_q_rc=0
+  u3_q_z2=$(build/langc --db "$u3_q_db" query find-by-signature "$u3_q_zhash" 2>"$tmp/u3-z2.err") || u3_q_rc=$?
+  if [ "$u3_q_rc" -ne 0 ] || [ -n "$u3_q_z2" ] || [ -s "$tmp/u3-z2.err" ]; then
+    echo "FAIL query s10 find-by-signature 0-row hex: rc=$u3_q_rc out=[$u3_q_z2]"
+    fail=$((fail + 1))
+  fi
+  u3_q_n=$((u3_q_n + 1))
+
+  # Fault checks
+  u3_q_fault() {
+    u3_q_ft_tag=$1
+    u3_q_ft_want=$2
+    shift 2
+    u3_q_rc=0
+    u3_q_out=$("$@" 2>"$tmp/u3-ft.err") || u3_q_rc=$?
+    if [ "$u3_q_rc" -ne 1 ] || ! printf '%s' "$u3_q_out" | rg -q -F "\"constraint\":\"$u3_q_ft_want\""; then
+      echo "FAIL query s10 $u3_q_ft_tag: rc=$u3_q_rc out=[$u3_q_out]"
+      fail=$((fail + 1))
+    fi
+    u3_q_n=$((u3_q_n + 1))
+  }
+  u3_q_fault bad-hash-callers "bad hash" build/langc --db "$u3_q_db" query callers "not-a-hash"
+  u3_q_fault bad-hash-type "bad hash" build/langc --db "$u3_q_db" query type "1234"
+  u3_q_fault no-def-callers "no def" build/langc --db "$u3_q_db" query callers "$u3_q_zhash"
+  u3_q_fault no-def-type "no def" build/langc --db "$u3_q_db" query type "$u3_q_zhash"
+  u3_q_fault no-type "no type" build/langc --db "$u3_q_db" query type "$u3_q_thbit"
+  u3_q_fault bad-sig-empty "bad signature" build/langc --db "$u3_q_db" query find-by-signature ""
+  u3_q_fault bad-sig-prog "bad signature" build/langc --db "$u3_q_db" query find-by-signature "Bit -> Bit"
+  u3_q_fault bad-sig-breakout "bad signature" build/langc --db "$u3_q_db" query find-by-signature "Nat) -> (Nat"
+  u3_q_fault bad-sig-def "bad signature" build/langc --db "$u3_q_db" query find-by-signature "U64) -> (U64 := fun x => x"
+
+  # Usage row for unknown form
+  u3_q_rc=0
+  build/langc --db "$u3_q_db" query no-such-form foo >"$tmp/u3-unk.out" 2>"$tmp/u3-unk.err" || u3_q_rc=$?
+  u3_q_unk_err=$(head -n 1 "$tmp/u3-unk.err")
+  if [ "$u3_q_rc" -ne 2 ] || [ -s "$tmp/u3-unk.out" ] || [ "$u3_q_unk_err" != "langc: USAGE: -: unknown query form 'no-such-form'" ]; then
+    echo "FAIL query s10 unknown form: rc=$u3_q_rc err=[$u3_q_unk_err]"
+    fail=$((fail + 1))
+  fi
+  u3_q_n=$((u3_q_n + 1))
+
+  # Read-only check: shasum unchanged
+  u3_q_sha2=$(shasum "$u3_q_db" | awk '{print $1}')
+  if [ "$u3_q_sha1" != "$u3_q_sha2" ]; then
+    echo "FAIL query s10 shasum changed: $u3_q_sha1 vs $u3_q_sha2"
+    fail=$((fail + 1))
+  fi
+  u3_q_n=$((u3_q_n + 1))
+
+  # EXPLAIN QUERY PLAN uses index defs_type
+  if command -v sqlite3 >/dev/null 2>&1; then
+    u3_q_plan=$(sqlite3 "$u3_q_db" "EXPLAIN QUERY PLAN SELECT n.name, d.hash FROM defs d CROSS JOIN names n ON n.hash = d.hash AND n.namespace = 'program' WHERE d.kind = 'term' AND d.type_hash = X'0000000000000000000000000000000000000000000000000000000000000000' ORDER BY n.name, d.hash;")
+    if ! printf '%s\n' "$u3_q_plan" | rg -q -F "defs_type"; then
+      echo "FAIL query s10 EXPLAIN QUERY PLAN missing defs_type: $u3_q_plan"
+      fail=$((fail + 1))
+    fi
+    u3_q_n=$((u3_q_n + 1))
+  else
+    echo "FAIL query s10: no sqlite3 CLI"
+    fail=$((fail + 1))
+  fi
+fi
+echo "query s10: $u3_q_n checks"
+
+# S10 U3: jsonin unit + stdio MCP server
+if ! build/mcptool unit >"$tmp/u3-mcp-unit.out" 2>"$tmp/u3-mcp-unit.err"; then
+  echo "FAIL mcp: mcptool unit failed"
+  cat "$tmp/u3-mcp-unit.err"
+  fail=$((fail + 1))
+fi
+
+u3_m_use() {
+  u3_mu_tag=$1
+  u3_mu_want=$2
+  shift 2
+  u3_mu_rc=0
+  "$@" >"$tmp/u3-mu.out" 2>"$tmp/u3-mu.err" || u3_mu_rc=$?
+  u3_mu_err=$(head -n 1 "$tmp/u3-mu.err")
+  if [ "$u3_mu_rc" -ne 2 ] || [ -s "$tmp/u3-mu.out" ] || [ "$u3_mu_err" != "$u3_mu_want" ]; then
+    echo "FAIL mcp usage $u3_mu_tag: rc=$u3_mu_rc err=[$u3_mu_err]"
+    fail=$((fail + 1))
+  fi
+}
+u3_m_use extra-arg "langc: USAGE: -: mcp takes no arguments" build/langc mcp extra
+u3_m_use json-flag "langc: USAGE: -: --json is valid only with check" build/langc mcp --json
+u3_m_use check-flag "langc: USAGE: -: --check is valid only with fmt" build/langc mcp --check
+u3_m_use gov-flags "langc: USAGE: -: --model and --scorer are valid only with build --gov and amend" build/langc --model a --scorer b mcp
+
+u3_m_rc=0
+u3_m_row=$(build/mcptool serve build/langc "$u3_q_db" "$tmp/u3-mcp-missing.db" 2>"$tmp/u3-mcp-serve.err") || u3_m_rc=$?
+if [ "$u3_m_rc" -ne 0 ]; then
+  echo "FAIL mcp: mcptool serve rc=$u3_m_rc"
+  cat "$tmp/u3-mcp-serve.err"
+  fail=$((fail + 1))
+fi
+u3_q_sha3=$(shasum "$u3_q_db" | awk '{print $1}')
+if [ -n "${u3_q_sha1:-}" ] && [ "$u3_q_sha1" != "$u3_q_sha3" ]; then
+  echo "FAIL mcp: db shasum changed during serve"
+  fail=$((fail + 1))
+fi
+if [ -n "$u3_m_row" ]; then
+  echo "$u3_m_row"
+else
+  echo "FAIL mcp: empty mcptool summary row"
+  fail=$((fail + 1))
+fi
+
+# S10 U5: MCP query output cap (16 MiB) stops early and returns isError:true.
+if [ -f "$u3_q_db" ] && command -v sqlite3 >/dev/null 2>&1; then
+  cp "$u3_q_db" "$tmp/u3-big.db"
+  sqlite3 "$tmp/u3-big.db" "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM r WHERE n < 18) INSERT INTO txlog(verb, names, repointed, new_hashes, counts) SELECT 'add', '[\"bigcap\"]', '[]', '[]', '\"' || replace(hex(zeroblob(524288)), '0', 'a') || '\"' FROM r;"
+  u3_big_rc=0
+  printf '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"query","arguments":{"form":"history","arg":"bigcap"}}}\n' \
+    | build/langc --db "$tmp/u3-big.db" mcp >"$tmp/u3-big.out" 2>"$tmp/u3-big.err" || u3_big_rc=$?
+  rm -f "$tmp/u3-big.db"
+  if [ "$u3_big_rc" -ne 0 ] || [ -s "$tmp/u3-big.err" ] \
+    || ! rg -q -F '"isError":true' "$tmp/u3-big.out" \
+    || ! rg -q -F 'output too large' "$tmp/u3-big.out"; then
+    echo "FAIL mcp query cap: rc=$u3_big_rc out=$(head -n 1 "$tmp/u3-big.out")"
+    fail=$((fail + 1))
+  fi
+fi
+
+# S10 U4: SKILL.md parity + 5 guest examples, and docs/TOKENS.md table parity.
+u4_st=0
+u4_sk_out=$(build/skilltool SKILL.md examples/skill 2>&1) || u4_st=$?
+if [ "$u4_st" -ne 0 ] || [ "$u4_sk_out" != "skilltool: 5 program blocks equal their files" ]; then
+  echo "FAIL skilltool: exit $u4_st: $u4_sk_out"
+  fail=$((fail + 1))
+fi
+u4_sk_ok=0
+for u4_n in 1 2 3 4 5; do
+  u4_p="examples/skill/g${u4_n}.lang"
+  u4_st=0
+  u4_out=$(build/langc check "$u4_p" 2>&1) || u4_st=$?
+  if [ "$u4_st" -ne 0 ]; then
+    echo "FAIL skill check $u4_p: exit $u4_st: $u4_out"
+    fail=$((fail + 1))
+    continue
+  fi
+  u4_st=0
+  u4_out=$(build/langc fmt --check "$u4_p" 2>&1) || u4_st=$?
+  if [ "$u4_st" -ne 0 ]; then
+    echo "FAIL skill fmt $u4_p: exit $u4_st: $u4_out"
+    fail=$((fail + 1))
+    continue
+  fi
+  u4_sk_ok=$((u4_sk_ok + 1))
+done
+if [ "$u4_sk_ok" -ne 5 ]; then
+  echo "FAIL skill examples: got $u4_sk_ok of 5"
+  fail=$((fail + 1))
+fi
+u4_sk_neg() {
+  u4_sn_tag=$1
+  u4_sn_want=$2
+  shift 2
+  u4_st=0
+  "$@" >"$tmp/u4-sn.out" 2>"$tmp/u4-sn.err" || u4_st=$?
+  if [ "$u4_st" -ne "$u4_sn_want" ]; then
+    echo "FAIL skilltool neg $u4_sn_tag: want rc=$u4_sn_want, got rc=$u4_st"
+    fail=$((fail + 1))
+  fi
+}
+cp SKILL.md "$tmp/u4-sk-em.md"
+printf '\342\200\224\n' >>"$tmp/u4-sk-em.md"
+u4_sk_neg em-dash 1 build/skilltool "$tmp/u4-sk-em.md" examples/skill
+cp SKILL.md "$tmp/u4-sk-en.md"
+printf '\342\200\223\n' >>"$tmp/u4-sk-en.md"
+u4_sk_neg en-dash 1 build/skilltool "$tmp/u4-sk-en.md" examples/skill
+cp SKILL.md "$tmp/u4-sk-name.md"
+sd 'name: notary-lang' 'name: wrong-name' "$tmp/u4-sk-name.md"
+u4_sk_neg bad-name 1 build/skilltool "$tmp/u4-sk-name.md" examples/skill
+rg -v '^description: ' SKILL.md >"$tmp/u4-sk-nodesc.md"
+u4_sk_neg no-desc 1 build/skilltool "$tmp/u4-sk-nodesc.md" examples/skill
+cp SKILL.md "$tmp/u4-sk-sec.md"
+printf '\n## Extra\n' >>"$tmp/u4-sk-sec.md"
+u4_sk_neg extra-sec 1 build/skilltool "$tmp/u4-sk-sec.md" examples/skill
+mkdir -p "$tmp/u4-sk-ex"
+cp examples/skill/g1.lang examples/skill/g2.lang examples/skill/g3.lang examples/skill/g4.lang examples/skill/g5.lang "$tmp/u4-sk-ex/"
+printf 'def x : U64 := 0\n' >"$tmp/u4-sk-ex/g1.lang"
+cp SKILL.md "$tmp/u4-sk-ex.md"
+sd 'examples/skill' "$tmp/u4-sk-ex" "$tmp/u4-sk-ex.md"
+u4_sk_neg block-diff 1 build/skilltool "$tmp/u4-sk-ex.md" "$tmp/u4-sk-ex"
+cp SKILL.md "$tmp/u4-sk-long.md"
+printf '%405s\n' '' | tr ' ' 'a' >>"$tmp/u4-sk-long.md"
+u4_sk_neg long-line 1 build/skilltool "$tmp/u4-sk-long.md" examples/skill
+u4_sk_neg usage 2 build/skilltool SKILL.md
+echo "skill examples: $u4_sk_ok checked"
+
+u4_tk_ok=0
+for u4_t in t1-arith t2-log t3-zk t4-gate; do
+  u4_p="test/tokens/${u4_t}.lang"
+  u4_st=0
+  u4_out=$(build/langc check "$u4_p" 2>&1) || u4_st=$?
+  if [ "$u4_st" -ne 0 ]; then
+    echo "FAIL tokens check $u4_p: exit $u4_st: $u4_out"
+    fail=$((fail + 1))
+    continue
+  fi
+  u4_st=0
+  u4_out=$(build/langc fmt --check "$u4_p" 2>&1) || u4_st=$?
+  if [ "$u4_st" -ne 0 ]; then
+    echo "FAIL tokens fmt $u4_p: exit $u4_st: $u4_out"
+    fail=$((fail + 1))
+    continue
+  fi
+  u4_tk_ok=$((u4_tk_ok + 1))
+done
+if [ "$u4_tk_ok" -ne 4 ]; then
+  echo "FAIL tokens lang check: got $u4_tk_ok of 4"
+  fail=$((fail + 1))
+fi
+u4_st=0
+u4_tk_out=$(build/toktool --verify docs/TOKENS.md test/tokens 2>&1) || u4_st=$?
+if [ "$u4_st" -ne 0 ] || [ "$u4_tk_out" != "tokens: 4 tasks x 3 langs verified (0 drift)" ]; then
+  echo "FAIL toktool: exit $u4_st: $u4_tk_out"
+  fail=$((fail + 1))
+else
+  echo "$u4_tk_out"
+fi
+u4_tk_neg() {
+  u4_tn_tag=$1
+  u4_tn_want=$2
+  shift 2
+  u4_st=0
+  "$@" >"$tmp/u4-tn.out" 2>"$tmp/u4-tn.err" || u4_st=$?
+  if [ "$u4_st" -ne "$u4_tn_want" ]; then
+    echo "FAIL toktool neg $u4_tn_tag: want rc=$u4_tn_want, got rc=$u4_st"
+    fail=$((fail + 1))
+  fi
+}
+cp docs/TOKENS.md "$tmp/u4-tok-drift.md"
+sd '\| 73 \|' '| 74 |' "$tmp/u4-tok-drift.md"
+u4_tk_neg tok-drift 1 build/toktool --verify "$tmp/u4-tok-drift.md" test/tokens
+mkdir -p "$tmp/u4-tok-nonascii"
+cp test/tokens/t*.lang test/tokens/t*.py test/tokens/t*.rs "$tmp/u4-tok-nonascii/"
+printf '\200' >>"$tmp/u4-tok-nonascii/t1-arith.lang"
+u4_tk_neg tok-nonascii 1 build/toktool "$tmp/u4-tok-nonascii"
+mkdir -p "$tmp/u4-tok-nul"
+cp test/tokens/t*.lang test/tokens/t*.py test/tokens/t*.rs "$tmp/u4-tok-nul/"
+printf '\000' >>"$tmp/u4-tok-nul/t1-arith.lang"
+u4_tk_neg tok-nul 1 build/toktool "$tmp/u4-tok-nul"
+mkdir -p "$tmp/u4-tok-empty"
+cp test/tokens/t*.lang test/tokens/t*.py test/tokens/t*.rs "$tmp/u4-tok-empty/"
+: >"$tmp/u4-tok-empty/t1-arith.lang"
+u4_tk_neg tok-empty 1 build/toktool "$tmp/u4-tok-empty"
+u4_tk_neg tok-usage 2 build/toktool
+mkdir -p "$tmp/u4-tok-rules"
+for u4_rt in t1-arith t2-log t3-zk t4-gate; do
+  for u4_re in lang py rs; do
+    printf 'a\n' >"$tmp/u4-tok-rules/${u4_rt}.${u4_re}"
+  done
+done
+printf "a1234++\n's't'm'd're've'll'S'RE abc \n  ++\n   9  " >"$tmp/u4-tok-rules/t1-arith.lang"
+u4_st=0
+u4_rk_row=$(build/toktool "$tmp/u4-tok-rules" | rg '^\| t1-arith \| notary \|') || u4_st=$?
+if [ "$u4_st" -ne 0 ] || [ "$u4_rk_row" != "| t1-arith | notary | 21 | 47 | 4 |" ]; then
+  echo "FAIL toktool rules 1..7: rc=$u4_st got=[$u4_rk_row]"
+  fail=$((fail + 1))
+fi
+
 # design/DESIGN.md keeps the USER request byte-exact, so the scan skips it.
 if rg -n -g '!design/DESIGN.md' '\x{2013}|\x{2014}' . >/dev/null; then
   echo "FAIL: an em-dash or en-dash is in the kit"

@@ -9,7 +9,7 @@ Each definition has the hash of its syntax tree as its key. Text files are
 an input format and an export view.
 
 It comes from lang-template with the tcc-wasm host (TinyCC). Status:
-slices S1 to S9 of `docs/PLAN.md` section 9 are complete
+slices S1 to S10 of `docs/PLAN.md` section 9 are complete
 (`docs/STATUS.md`). `langc build` writes Wasm, C99, a native executable,
 an ES module, a PLONKish circuit (`--plonkish`, BN254), an AIR
 (`--air`, Goldilocks), an FHE op graph (`--fhe`, TFHE), an MPC
@@ -34,7 +34,7 @@ rows. The gate has 3 emit modules, 2 bit-exact repeat runs, 2 good and
 pinned outputs for Governance.
 `docs/PLAN.md` holds the rulings, the slices and the open questions.
 
-## When to use notary-lang (draft)
+## When to use notary-lang
 
 | Use it when | Use something else when |
 |---|---|
@@ -42,13 +42,15 @@ pinned outputs for Governance.
 | One source must give a circuit, an FHE op graph, an MPC circuit or a zkVM ELF | General systems code (Rust, C) |
 | Agents change the code and must see only checked states | The code is not in the notary-lang database |
 | The program appends to or verifies a public record of content hashes | On-chain contracts (no EVM target) |
+| Governance amendments need a bounded deterministic model and a ZK proof (`--gov`, `amend`) | Unbounded or non-deterministic agent orchestration |
+| An agent edits via canonical formatting, JSON diagnostics, codebase queries, or stdio MCP | General-purpose IDE or multi-language workspace tooling |
 
 ## Files
 
 - `design/DESIGN.md`: the request, verbatim. It is the only source of the
   core types and the core operations.
 - `docs/PLAN.md`: the rulings, the reading, the slices, the open questions.
-- `AGENTS.md`: how an agent uses the language (draft).
+- `AGENTS.md`: how an agent uses the language.
 - `SPEC.md`: the specification. Fill each section.
 - `formers/FORMERS.md`: the type formers. `formers/tcc-wasm.md` gives their
   status on the tcc-wasm host.
@@ -73,6 +75,17 @@ pinned outputs for Governance.
   (`build/govchecktool`), `test/gov/` and `test/govcheck/`: the
   independent bundle verifier, the 60 checks and the 25 check rows, the
   guest programs with the 2 fixtures, and the bad-input rows (S9).
+- `SKILL.md` and `examples/skill/g1.lang`..`g5.lang`: the agent skill
+  guide and its 5 checked guest examples (S10).
+- `docs/CHECK-JSON.md` and `docs/TOKENS.md`: the `notary-check-v1`
+  JSON diagnostic schema and the pre-tokenizer token efficiency table (S10).
+- `src/fmt.{h,c}`, `src/check_json.{h,c}`, `src/jsonin.{h,c}` and
+  `src/mcp.{h,c}`: the canonical formatter, structured `check --json`
+  output and hint table, JSON reader, and stdio MCP server (S10).
+- `test/fmttool.c` (`build/fmttool`), `test/mcptool.c` (`build/mcptool`),
+  `test/skilltool.c` (`build/skilltool`) and `test/toktool.c`
+  (`build/toktool`): the S10 formatter, MCP, skill parity, and token
+  table verifiers (S10).
 
 ## Codebase verbs
 
@@ -96,10 +109,23 @@ checked term and its type.
   - `dependents HEX`: each named definition that refers to HEX, directly or
     through other definitions.
   - `history NAME`: each add or rename row of the log that names NAME.
+  - `callers HEX`: each definition that directly references HEX, with its
+    name (empty when it has no name).
+  - `type HEX`: the type hash and guest surface type text of HEX.
+  - `find-by-signature ARG`: each named term definition whose type hash
+    matches HEX or the canonical type hash of the closed type expression ARG.
 - `langc --model PATH --scorer PATH amend PROG`: does the Governance run
   of PROG and checks the winner again before it opens the database, then
   adds the winner in one transaction (S9). A failure prints one fault
   line and `GOV_AMEND`, and the database does not change.
+- `langc fmt [--check] PROG`: prints the one canonical form of PROG, or
+  exits 1 (`FMT_DIFF`) with `--check` when the file is not canonical (S10).
+- `langc [--kit] check --json PROG`: prints one `notary-check-v1` JSON
+  line with `ok`, `counts`, and `diagnostics` including deterministic
+  repair hints (`docs/CHECK-JSON.md`, S10).
+- `langc [--kit] [--db PATH] mcp`: serves JSON-RPC over stdio with 7
+  tools (`check`, `fmt`, `query`, `callers`, `dependents`, `type`,
+  `find_by_signature`) against the compiler and database (S10).
 
 A fault gives one line `{"fault":VERB,"hash":...,"name":...,"constraint":...}`
 and exit 1, and the database does not change. When a different process holds

@@ -1,20 +1,21 @@
 # Validation
 
-Date: 2026-12-07. Tools (`PIN`): `tcc 0.9.28rc 2026-09-04 mob@0fb54300`
+Date: 2026-12-08. Tools (`PIN`): `tcc 0.9.28rc 2026-09-04 mob@0fb54300`
 (AArch64 Darwin), `node v23.10.0`, `wasm-validate` and `wasm-objdump
 1.0.39`, SQLite `3.54.1`. Host executable: `build/langc` on base commit
-`332ae59` (`S8: add SP1 RV64IM zkVM ELF target and E-7 check`,
-tree `6d458150821b`) with S9 staged.
+`3b1897d` (`S9: add governance target and transactional amendments`,
+tree `756bead8a686`) with S10 staged.
 
-`make check` (run through `sh notary-lang-work/s9/gate.sh stage`) passes:
+`make check` (run through `sh notary-lang-work/s10/gate.sh stage`) passes:
 it links `build/langc` with `$(CC)`, `build/probe/sqlite3-cc.o` and
 `libtcc.a`, builds `build/fronttool`, `build/pathtool`,
 `build/notraptool`, `build/ubtool`, `build/esmtool`, `build/dbtool`,
 `build/sattool`, `build/cirtool`, `build/fhetool`, `build/mpctool`,
 `build/s7checktool`, `build/rvtool`, `build/rvchecktool`,
-`build/govchecktool`, `build/govtool` and
+`build/govchecktool`, `build/govtool`, `build/fmttool`,
+`build/mcptool`, `build/skilltool`, `build/toktool` and
 `build/probe/sqlite-probe` with
-TinyCC (`-std=c99 -Wall -Werror`), checks all C sources in 17 groups
+TinyCC (`-std=c99 -Wall -Werror`), checks all C sources in 21 groups
 with `cc -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only`,
 and runs `test/gate.sh`, `test/review.sh`,
 `build/fronttool` and `build/pathtool` with zero failures (`examples:
@@ -346,3 +347,39 @@ U5 mutation testing (`notary-lang-work/s9/u5-mutants.md`,
 `notary-lang-work/s9/u5-results.txt`) tested 42 source mutants across
 all 9 S9 subsystems and closed 8 test gaps with real gate rows. Each of
 the 42 mutants turns a gate row red (42/42 KILLED, 0 SURVIVED).
+
+The S10 agent surface adds `src/fmt.h`, `src/fmt.c`,
+`src/check_json.h`, `src/check_json.c`, `src/jsonin.h`, `src/jsonin.c`,
+`src/mcp.h`, `src/mcp.c`, the 3 new `query` forms in `src/db/query.c`
+and `src/db/export.c`, `test/fmttool.c`, `test/mcptool.c`,
+`test/skilltool.c`, `test/toktool.c`, `SKILL.md`, `examples/skill/`,
+`docs/CHECK-JSON.md`, `docs/TOKENS.md` and `test/tokens/`. The base
+commit is `3b1897d`. The 21 `check-clang` groups give 0 warnings, and
+the `build` target makes `langc` and 19 TinyCC tools. They check:
+- Formatter: `fmt fixed point: 43 examples / 321 tests / 0 diffs` and
+  `fmt hash invariance: 38 fixtures / 0 mismatches`. `langc fmt` of a
+  formatted file gives the same bytes, and `langc add` gives the same
+  hashes for a fixture and for its formatted text.
+- JSON diagnostics: `check json: 2 ok / 4 refused / 8 usage`.
+  `build/fmttool` checks that the hint table has one row for each of
+  the 84 diagnostic codes, and it checks `check_json_string_n` on a NUL
+  byte and on invalid UTF-8.
+- Queries: `query s10: 87 checks` for `callers`, `type` and
+  `find-by-signature`.
+- MCP server: `mcp: 43 requests / 21 tool calls / 22 error checks`.
+  The gate also checks the 16 MiB limit of query output.
+  `build/mcptool` also checks exit 2 on a broken pipe, a NUL byte in a
+  string argument, and objects of 256 keys with and without a duplicate
+  key.
+- Documents: `skill examples: 5 checked` (with 8 negative checks of
+  `build/skilltool`) and `tokens: 4 tasks x 3 langs verified (0 drift)`
+  (with 5 negative checks of `build/toktool` and the checks of the
+  pre-tokenizer rules 1 to 7).
+- U5 source audit (`notary-lang-work/s10/u5-audit.md`): a hand audit of
+  each S10 file. All 12 findings are fixed (M-1 to M-4 and L-1 to L-8),
+  and each fix has a regression test.
+
+U5 mutation testing (`notary-lang-work/s10/u5-mutants.md`,
+`notary-lang-work/s10/u5-results.txt`) tested 28 source mutants across
+10 S10 files. Each of the 28 mutants turns a gate row red (28/28
+KILLED, 0 SURVIVED).
