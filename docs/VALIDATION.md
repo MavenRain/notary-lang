@@ -3,29 +3,30 @@
 Date: 2026-12-07. Tools (`PIN`): `tcc 0.9.28rc 2026-09-04 mob@0fb54300`
 (AArch64 Darwin), `node v23.10.0`, `wasm-validate` and `wasm-objdump
 1.0.39`, SQLite `3.54.1`. Host executable: `build/langc` on base commit
-`a4bd24d` (`S7: add FHE op graph and MPC SPDZ circuit targets and E-5/E-6 checks`,
-tree `d11885637e29`) with S8 staged.
+`332ae59` (`S8: add SP1 RV64IM zkVM ELF target and E-7 check`,
+tree `6d458150821b`) with S9 staged.
 
-`make check` (run through `sh notary-lang-work/s8/gate.sh stage`) passes:
+`make check` (run through `sh notary-lang-work/s9/gate.sh stage`) passes:
 it links `build/langc` with `$(CC)`, `build/probe/sqlite3-cc.o` and
 `libtcc.a`, builds `build/fronttool`, `build/pathtool`,
 `build/notraptool`, `build/ubtool`, `build/esmtool`, `build/dbtool`,
 `build/sattool`, `build/cirtool`, `build/fhetool`, `build/mpctool`,
-`build/s7checktool`, `build/rvtool`, `build/rvchecktool` and
+`build/s7checktool`, `build/rvtool`, `build/rvchecktool`,
+`build/govchecktool`, `build/govtool` and
 `build/probe/sqlite-probe` with
-TinyCC (`-std=c99 -Wall -Werror`), checks all C sources in 15 groups
+TinyCC (`-std=c99 -Wall -Werror`), checks all C sources in 17 groups
 with `cc -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only`,
 and runs `test/gate.sh`, `test/review.sh`,
 `build/fronttool` and `build/pathtool` with zero failures (`examples:
-41`, `parse refusals: 21`, `check refusals: 217`, `kit-only refusals:
-10`, `time hint: 1`, `evals: 242`, `builds: 1`, `ir: 41`, `ir refusals:
-8`, `ir lowerings: 2`, `notrap modules: 4`, `notrap bad rows: 9`, `spine
-evals: 10`, `wasm: 44`, `c99: 44 modules built`, `ub modules: 44
-checked`, `ubsan: 44 modules, 0 reports`, `native: 44 built`, `esm: 44
-modules`, `esm modules: 44 checked`, `riscv: 44 modules checked`,
+42`, `parse refusals: 21`, `check refusals: 239`, `kit-only refusals:
+10`, `time hint: 1`, `evals: 265`, `builds: 1`, `ir: 42`, `ir refusals:
+10`, `ir lowerings: 2`, `notrap modules: 4`, `notrap bad rows: 9`, `spine
+evals: 10`, `wasm: 45`, `c99: 45 modules built`, `ub modules: 45
+checked`, `ubsan: 45 modules, 0 reports`, `native: 45 built`, `esm: 45
+modules`, `esm modules: 45 checked`, `riscv: 45 modules checked`,
 `differential: 2001 cases x 5 targets, 0 mismatches`, `ub bad rows: 21
 checked`, `esm bad rows: 13
-checked`, `sqlite: PROBE OK`, `db rows: 22`, `circuit lowerings: 2`,
+checked`, `sqlite: PROBE OK`, `db rows: 23`, `circuit lowerings: 2`,
 `circuit refusals: 18`, `plonkish: 6 circuits, 6 witnesses ok`, `sat bad
 rows: 14`, `air: 6 circuits, 6 witnesses ok`, `air bad rows: 15`,
 `circuit grid: 16 witnesses x 2 printers, 0 failures`,
@@ -36,9 +37,13 @@ bad rows: 25`, `fhe grid: 38 cases, 0 mismatches`, `mpc lowerings: 1`,
 `mpc refusals: 19`, `mpc circuits: 32 circuits, 288 plain evals ok`,
 `mpc bad rows: 48`, `mpc grid: 39 cases x 2 fields, 0 mismatches`, `s7
 bytes: 2 outputs pinned, 0 mismatches`, `s7 check rows: 44`, `riscv
-emit: 44 modules`, `riscv refusals: 7 checked`, `riscv bytes: 2 outputs
+emit: 45 modules`, `riscv refusals: 7 checked`, `riscv bytes: 2 outputs
 pinned, 0 mismatches`, `riscv bad rows: 71 checked`, `riscv check rows:
-28 checked`, `gate: 0
+28 checked`, `gov model: 60 checks`, `gov emit: 3 modules`, `gov repeat:
+2 runs bit-exact`, `gov amend: 2 good / 5 bad refused`, `gov refusals:
+20 checked`, `gov verify: 3 valid (govtool + sattool)`, `gov bytes: 2
+outputs pinned, 0 mismatches`, `gov bad rows: 32 checked`, `gov check
+rows: 25 checked`, `gate: 0
 failures`,
 plus 27 smoke rows with 0 failures).
 
@@ -275,3 +280,69 @@ U5 mutation testing (`notary-lang-work/s8/u5-mutants.md`) ran baseline
 `m0 PASS` and 24 mutants across `src/riscv.c`, `test/rvtool.c` and
 `test/rvchecktool.c`. Each of the 24 mutants of the S8 kill suite turns
 a row red (24/24 KILLED, 0 SURVIVED).
+
+The S9 Governance target adds `src/gov/model.h`, `src/gov/model.c`,
+`src/gov/ga.h`, `src/gov/ga.c`, `src/gov/proof.h`, `src/gov/proof.c`,
+`src/front/gov.h`, `src/front/gov.c`, the streaming `Sha256Ctx` API in
+`src/base/sha256.h` and `src/base/sha256.c`, `test/govtool.c`,
+`test/govchecktool.c`, `test/gov/`, `test/govcheck/`,
+`examples/gov.lang`, `test/db/s9-roundtrip.lang` and
+`test/ir/gov-val.lang`. They check:
+- Core types, checks and roundtrip: 7 `VIS_GUEST` Governance types and
+  16 surface operations (`govAmend` per D3), static E-8 and E-9 checks
+  (`GOV_MODEL_SIZE`, `GOV_MEM`, `GOV_LIMIT`), ideal digest `langc eval`
+  rows (`evals: 265`), database roundtrip (`db rows: 23`) and
+  non-governance IR refusal of all 30 governance operations (`ir
+  refusals: 10`).
+- Pure integer `NMOD` v1 engine: `gov model: 60 checks`
+  (`build/govchecktool` default mode, built with TinyCC). It verifies
+  streaming `NMOD` v1 loading, pure integer C99 forward inference (zero
+  `float`, `double`, `libm` or `__int128`, no negative shifts, no signed
+  overflow), greedy argmax with lowest-id tie-break, bit-exact repeat
+  and bad-header refusals on `test/gov/fixture.nmod` (6,924 B).
+- Bundle emit and repeatability: `gov emit: 3 modules` and `gov repeat:
+  2 runs bit-exact`. `langc --model PATH --scorer PATH build PROG --gov
+  OUT` writes a 3-line `notary-gov` v1 JSON bundle (embedded BN254
+  `notary-plonkish` v1 `GovProof` on line 2) via temp file and atomic
+  rename, and a second build gives bit-exact bytes.
+- Amendments: `gov amend: 2 good / 5 bad refused`. `langc [--db PATH]
+  --model PATH --scorer PATH amend PROG` completes steps 1 to 3 before
+  opening the database and executes step 4 as one atomic R4 `store_add`
+  and `add_recheck` transaction (2 valid committed, 5 invalid rolled
+  back with `GOV_AMEND` and a JSON fault line).
+- Refusals: `gov refusals: 20 checked`. The gate verifies missing or
+  disallowed `--model`/`--scorer` flags (`USAGE`), bad entry shapes,
+  multi-target calls and asset errors across `GOV_MODEL_SIZE`,
+  `GOV_MODEL_FMT`, `GOV_LIMIT`, `GOV_MEM`, `GOV_SCORER`, `GOV_PROOF`,
+  `GOV_AMEND`, `REFUSE_LOWER`, `USAGE` and `IO`.
+- Independent verification and deterministic output: `gov verify: 3
+  valid (govtool + sattool)` and `gov bytes: 2 outputs pinned, 0
+  mismatches`. `build/govtool` (built with TinyCC, linking only
+  `sha256.c`, `fr.c`, `field.c` and `front/base.c`) independently checks
+  3 generated bundles, `build/sattool` cross-checks each extracted line
+  2 PLONKish circuit, and 2 outputs match their pinned SHA-256 digests.
+  The independent verifier checks the v1 equations, fixed columns and
+  copy wiring before accepting a witness. The C layout checks reject
+  missing gates, lookups or copies, and a disabled selector.
+- Negative fixtures and in-process checks: `gov bad rows: 32 checked`
+  and `gov check rows: 25 checked`. `build/govtool` refuses the negative
+  fixtures of `test/govcheck/expect.txt` and runtime bundle mutations
+  covering all 7 `GOV_*` codes. `build/govchecktool --check-rows` runs
+  25 in-process checks of E-8 peak memory (`2,998,904,832` B admitted,
+  `2,998,904,833` B refused with `GOV_MEM`), single-copy streaming load,
+  `kv_seq` sizing and measured `GovProof` row bounds (`8/4/4 -> 237`
+  rows, `64/29/32 -> 63,429 <= 65,530` rows at `k = 16`, `64/30/32 ->
+  65,605` refused with `GOV_PROOF` before allocation).
+- U5 source audit (`notary-lang-work/s9/u5-audit.md`): audited E-8 and
+  E-9 limits, closed-form peak memory, measured `k <= 16` `GovProof`
+  bounds and strict 4 GB machine compliance. Both audit findings are
+  fixed: F1 (D10 option A: single-copy streaming `nmod_load_file` /
+  `nmod_load_fp` with chunked `Sha256Ctx`, `<= 65,536` B chunk,
+  `gov_read_exact` capped at `4306` B, live heap `model + <= 64 KiB`)
+  and F2 (`nmod_infer` sizes `k_cache`, `v_cache` and `w` to `kv_seq =
+  n_in + out_n`, with transient arenas strictly disjoint in lifetime).
+
+U5 mutation testing (`notary-lang-work/s9/u5-mutants.md`,
+`notary-lang-work/s9/u5-results.txt`) tested 42 source mutants across
+all 9 S9 subsystems and closed 8 test gaps with real gate rows. Each of
+the 42 mutants turns a gate row red (42/42 KILLED, 0 SURVIVED).

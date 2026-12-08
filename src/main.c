@@ -15,6 +15,7 @@
 #include "esm.h"
 #include "front/check.h"
 #include "front/front.h"
+#include "front/gov.h"
 #include "front/lower.h"
 #include "native.h"
 #include "plonkish.h"
@@ -36,6 +37,7 @@ typedef enum {
   CMD_EXPORT, /* notary-lang S3 U3 */
   CMD_RENAME, /* notary-lang S3 U4 */
   CMD_QUERY, /* notary-lang S3 U4 */
+  CMD_AMEND, /* notary-lang S9 U3 */
 } Command;
 
 typedef enum {
@@ -49,6 +51,7 @@ typedef enum {
   BUILD_FHE,
   BUILD_MPC,
   BUILD_RISCV,
+  BUILD_GOV,
 } BuildTarget;
 
 typedef struct {
@@ -62,6 +65,8 @@ typedef struct {
   int runtime;
   CheckMode mode; /* orbit-lang S3: --kit selects the kit mode */
   const char *db_path; /* notary-lang S3 U3: --db PATH, default notary.db */
+  const char *model_path; /* notary-lang S9 U3: --model PATH */
+  const char *scorer_path; /* notary-lang S9 U3: --scorer PATH */
 } Options;
 
 static const struct {
@@ -77,6 +82,7 @@ static const struct {
   {"export", CMD_EXPORT},
   {"rename", CMD_RENAME},
   {"query", CMD_QUERY},
+  {"amend", CMD_AMEND},
 };
 
 static const struct {
@@ -92,6 +98,7 @@ static const struct {
   {"--fhe", BUILD_FHE},
   {"--mpc", BUILD_MPC},
   {"--riscv", BUILD_RISCV},
+  {"--gov", BUILD_GOV},
 };
 
 static int usage(FILE *err) {
@@ -99,13 +106,16 @@ static int usage(FILE *err) {
         "       langc [--kit] eval PROG NAME [ARGS...]\n"
         "       langc [--kit] ir PROG\n"
         "       langc [--kit] abi PROG\n"
-        "       langc [--kit] build PROG {-o OUT [--runtime] | --c99 OUT | --esm OUT | --native OUT | --plonkish OUT | --air OUT | --fhe OUT | --mpc OUT | --riscv OUT}\n"
+        "       langc [--kit] [--model PATH --scorer PATH] build PROG {-o OUT [--runtime] | --c99 OUT | --esm OUT | --native OUT | --plonkish OUT | --air OUT | --fhe OUT | --mpc OUT | --riscv OUT | --gov OUT}\n"
         "       langc [--kit] [--db PATH] add PROG\n"
         "       langc [--db PATH] export DIR\n"
         "       langc [--db PATH] rename OLD NEW\n"
         "       langc [--db PATH] query FORM ARG\n"
+        "       langc [--kit] [--db PATH] --model PATH --scorer PATH amend PROG\n"
         "--kit: the kit mode, the trusted test scope of the kit gate\n"
-        "--db: the codebase database (default notary.db in the cwd)\n", err);
+        "--db: the codebase database (default notary.db in the cwd)\n"
+        "--model: NMOD v1 model file (build --gov and amend only)\n"
+        "--scorer: SCORER v1 scorer file (build --gov and amend only)\n", err);
   return 2;
 }
 
@@ -151,7 +161,7 @@ static int parse_build_options(int argc, char **argv, Options *opt, Diag *diag) 
     return diag_fail(diag, "USAGE", NULL, "unknown build argument '%s'", argv[i]);
   }
   if (opt->target == BUILD_NONE) {
-    return diag_fail(diag, "USAGE", NULL, "build takes one of -o OUT, --c99 OUT, --esm OUT, --native OUT, --plonkish OUT, --air OUT, --fhe OUT, --mpc OUT and --riscv OUT");
+    return diag_fail(diag, "USAGE", NULL, "build takes one of -o OUT, --c99 OUT, --esm OUT, --native OUT, --plonkish OUT, --air OUT, --fhe OUT, --mpc OUT, --riscv OUT and --gov OUT");
   }
   if (opt->runtime && opt->target != BUILD_WASM) {
     return diag_fail(diag, "USAGE", NULL, "--runtime is valid only with -o OUT");
@@ -159,8 +169,64 @@ static int parse_build_options(int argc, char **argv, Options *opt, Diag *diag) 
   return 1;
 }
 
+static int is_global_flag(const char *arg) {
+  return strcmp(arg, "--kit") == 0 ||
+         strcmp(arg, "--db") == 0 ||
+         strcmp(arg, "--model") == 0 ||
+         strcmp(arg, "--scorer") == 0;
+}
+
 static int parse_options(int argc, char **argv, Options *opt, Diag *diag) {
+  int pos = 1;
+  int has_kit = 0;
+  int has_db = 0;
+  int ok = 0;
+  int wants_gov;
+
   memset(opt, 0, sizeof *opt);
+  opt->mode = CHECK_GUEST;
+  opt->db_path = "notary.db";
+
+  while (pos < argc && is_global_flag(argv[pos])) {
+    if (strcmp(argv[pos], "--kit") == 0) {
+      if (has_kit) return diag_fail(diag, "USAGE", NULL, "duplicate --kit");
+      has_kit = 1;
+      opt->mode = CHECK_KIT;
+      pos++;
+      continue;
+    }
+    if (strcmp(argv[pos], "--db") == 0) {
+      if (has_db) return diag_fail(diag, "USAGE", NULL, "duplicate --db");
+      if (pos + 1 >= argc || is_global_flag(argv[pos + 1])) {
+        return diag_fail(diag, "USAGE", NULL, "--db needs a path");
+      }
+      has_db = 1;
+      opt->db_path = argv[pos + 1];
+      pos += 2;
+      continue;
+    }
+    if (strcmp(argv[pos], "--model") == 0) {
+      if (opt->model_path != NULL) return diag_fail(diag, "USAGE", NULL, "duplicate --model");
+      if (pos + 1 >= argc || is_global_flag(argv[pos + 1])) {
+        return diag_fail(diag, "USAGE", NULL, "--model needs a path");
+      }
+      opt->model_path = argv[pos + 1];
+      pos += 2;
+      continue;
+    }
+    if (strcmp(argv[pos], "--scorer") == 0) {
+      if (opt->scorer_path != NULL) return diag_fail(diag, "USAGE", NULL, "duplicate --scorer");
+      if (pos + 1 >= argc || is_global_flag(argv[pos + 1])) {
+        return diag_fail(diag, "USAGE", NULL, "--scorer needs a path");
+      }
+      opt->scorer_path = argv[pos + 1];
+      pos += 2;
+      continue;
+    }
+  }
+
+  argc -= pos - 1;
+  argv += pos - 1;
   if (argc < 3 || !find_command(argv[1], &opt->command)) {
     return diag_fail(diag, "USAGE", NULL, "expected a command and a program path");
   }
@@ -171,25 +237,40 @@ static int parse_options(int argc, char **argv, Options *opt, Diag *diag) {
     case CMD_ABI:
     case CMD_ADD:
     case CMD_EXPORT:
+    case CMD_AMEND:
       /* abi has one form: the name of each entry, one for each line. */
-      return argc == 3 ? 1 : diag_fail(diag, "USAGE", NULL, "too many arguments");
+      ok = argc == 3 ? 1 : diag_fail(diag, "USAGE", NULL, "too many arguments");
+      break;
     case CMD_EVAL:
       if (argc < 4) return diag_fail(diag, "USAGE", NULL, "eval needs a definition name");
       opt->entry = argv[3];
       opt->args = argv + 4;
       opt->arg_count = argc - 4;
-      return 1;
+      ok = 1;
+      break;
     case CMD_BUILD:
-      return parse_build_options(argc, argv, opt, diag);
+      ok = parse_build_options(argc, argv, opt, diag);
+      break;
     case CMD_RENAME:
     case CMD_QUERY:
       /* rename OLD NEW and query FORM ARG: OLD or FORM is prog_path, NEW or
          ARG is entry. A FORM that query does not know is a usage fault. */
       opt->entry = argc == 4 ? argv[3] : NULL;
       if (argc != 4) return diag_fail(diag, "USAGE", NULL, "%s", opt->command == CMD_QUERY ? "query needs FORM and ARG" : "rename needs OLD and NEW");
-      return opt->command != CMD_QUERY || query_form_known(opt->prog_path) ? 1 : diag_fail(diag, "USAGE", NULL, "unknown query form '%s'", opt->prog_path);
+      ok = opt->command != CMD_QUERY || query_form_known(opt->prog_path) ? 1 : diag_fail(diag, "USAGE", NULL, "unknown query form '%s'", opt->prog_path);
+      break;
   }
-  return 0;
+  if (!ok) return 0;
+  wants_gov = (opt->command == CMD_BUILD && opt->target == BUILD_GOV) || opt->command == CMD_AMEND;
+  if (wants_gov) {
+    if (opt->model_path == NULL || opt->scorer_path == NULL) {
+      return diag_fail(diag, "USAGE", NULL, "%s needs --model PATH and --scorer PATH",
+                       opt->command == CMD_AMEND ? "amend" : "build --gov");
+    }
+  } else if (opt->model_path != NULL || opt->scorer_path != NULL) {
+    return diag_fail(diag, "USAGE", NULL, "--model and --scorer are valid only with build --gov and amend");
+  }
+  return 1;
 }
 
 static int read_source(Arena *arena, const char *path, char **out, size_t *len, Diag *diag) {
@@ -243,6 +324,57 @@ static int build_riscv(const IrProgram *prog, const char *path, Diag *diag) {
   return ok ? 0 : 1;
 }
 
+static int build_gov(Machine *machine, const Options *opt, Diag *diag) {
+  static const char suffix[] = ".notary-gov.XXXXXX";
+  GovConfig cfg;
+  GovEmitPlan plan;
+  const char *slash;
+  size_t dir_len;
+  char *temp;
+  FILE *out;
+  int fd;
+  int rc;
+
+  cfg.model_path = opt->model_path;
+  cfg.scorer_path = opt->scorer_path;
+  cfg.mode = opt->mode;
+  rc = gov_plan_emit(machine, &cfg, &plan, diag);
+  if (rc != 0) return rc;
+
+  slash = strrchr(opt->out_path, '/');
+  dir_len = slash == NULL ? 0u : (size_t)(slash - opt->out_path) + 1u;
+  temp = malloc(dir_len + sizeof suffix);
+  if (temp == NULL) {
+    gov_emit_plan_free(&plan);
+    return diag_fail(diag, "OOM", NULL, "out of memory") + 1;
+  }
+  memcpy(temp, opt->out_path, dir_len);
+  memcpy(temp + dir_len, suffix, sizeof suffix);
+  fd = mkstemp(temp);
+  if (fd < 0) {
+    free(temp);
+    gov_emit_plan_free(&plan);
+    return diag_fail(diag, "IO", NULL, "cannot write '%s'", opt->out_path) + 2;
+  }
+  out = fdopen(fd, "wb");
+  if (out == NULL) {
+    close(fd);
+    rc = diag_fail(diag, "IO", NULL, "cannot write '%s'", opt->out_path) + 2;
+  } else {
+    rc = gov_write_emit(&plan, out, diag);
+    if (fclose(out) != 0 && rc == 0) {
+      rc = diag_fail(diag, "IO", NULL, "cannot close '%s'", opt->out_path) + 2;
+    }
+  }
+  if (rc == 0 && rename(temp, opt->out_path) != 0) {
+    rc = diag_fail(diag, "IO", NULL, "cannot replace '%s'", opt->out_path) + 2;
+  }
+  if (rc != 0) unlink(temp);
+  free(temp);
+  gov_emit_plan_free(&plan);
+  return rc;
+}
+
 static int run_target(const Options *opt, Machine *machine, Diag *diag) {
   IrProgram prog;
   FILE *out;
@@ -282,6 +414,9 @@ static int run_target(const Options *opt, Machine *machine, Diag *diag) {
     if (!ok) remove(opt->out_path);
     return ok ? 0 : 1;
   }
+  if (opt->command == CMD_BUILD && opt->target == BUILD_GOV) {
+    return build_gov(machine, opt, diag);
+  }
   if (!lower_program(machine, &prog)) return 1;
   switch (opt->command) {
     case CMD_IR:
@@ -297,6 +432,7 @@ static int run_target(const Options *opt, Machine *machine, Diag *diag) {
     case CMD_BUILD:
     case CMD_ADD:
     case CMD_EXPORT:
+    case CMD_AMEND:
       break;
   }
   switch (opt->target) {
@@ -323,6 +459,7 @@ static int run_target(const Options *opt, Machine *machine, Diag *diag) {
     case BUILD_AIR:
     case BUILD_FHE:
     case BUILD_MPC:
+    case BUILD_GOV:
     case BUILD_NONE:
       return 1;
   }
@@ -386,6 +523,73 @@ static int add_command(const Options *opt, Arena *arena, const char *text, size_
   int rc = store_add(db, machine, add_recheck, &ctx, stdout);
   db_close(db);
   return rc;
+}
+
+/* notary-lang S9 U3: runs GA + GovProof (steps 1-3 without DB), then commits
+   or atomically rolls back the winning amendment via store_add (step 4). */
+static int amend_command(const Options *opt, Arena *arena, Machine *machine, Diag *diag) {
+  GovConfig cfg;
+  GovAmendOut aout;
+  char *win_src;
+  DeclList win_decls;
+  Machine win_machine;
+  Diag win_diag;
+  Diag recheck_diag;
+  sqlite3 *db = NULL;
+  AddCtx ctx;
+  DbStatus status;
+  int rc;
+
+  cfg.model_path = opt->model_path;
+  cfg.scorer_path = opt->scorer_path;
+  cfg.mode = opt->mode;
+  rc = gov_amend_run(machine, &cfg, &aout, diag);
+  if (rc != 0) {
+    if (aout.refused) {
+      store_fault_line(stdout, "amend", NULL, aout.target_name, aout.cause);
+    }
+    return rc;
+  }
+
+  win_src = arena_alloc(arena, aout.winner_src_len + 1u);
+  if (win_src == NULL) {
+    store_fault_line(stdout, "amend", NULL, aout.target_name, "no memory");
+    diag_fail(diag, "GOV_AMEND", aout.entry_name, "amend refused: out of memory");
+    return 1;
+  }
+  if (aout.winner_src_len > 0u) memcpy(win_src, aout.winner_src, aout.winner_src_len);
+  win_src[aout.winner_src_len] = '\0';
+
+  diag_init(&win_diag);
+  if (!front_load(arena, "<amend>", win_src, aout.winner_src_len, &win_decls, &win_diag) ||
+      !check_program(arena, &win_decls, &win_machine, &win_diag, opt->mode)) {
+    store_fault_line(stdout, "amend", NULL, aout.target_name,
+                     win_diag.set && win_diag.code != NULL ? win_diag.code : "winner check failed");
+    diag_fail(diag, "GOV_AMEND", aout.entry_name, "amend refused: winner check failed");
+    return 1;
+  }
+
+  status = db_open(&db, opt->db_path, DB_OPEN_WRITE);
+  if (status != DB_OK) return diag_fail(diag, "DB", NULL, "%s: %s", opt->db_path, db_status_text(status)) + 2;
+
+  diag_init(&recheck_diag);
+  memset(&ctx, 0, sizeof ctx);
+  ctx.arena = arena;
+  ctx.path = "<amend>";
+  ctx.text = win_src;
+  ctx.len = aout.winner_src_len;
+  ctx.mode = opt->mode;
+  ctx.diag = &recheck_diag;
+  rc = store_add(db, &win_machine, add_recheck, &ctx, stdout);
+  db_close(db);
+  if (rc != 0) {
+    const char *cause = recheck_diag.set && recheck_diag.code != NULL ? recheck_diag.code : "store_add refused";
+    store_fault_line(stdout, "amend", NULL, aout.target_name, cause);
+    diag_fail(diag, "GOV_AMEND", aout.entry_name, "amend refused: database transaction rolled back");
+    return 1;
+  }
+  if (!gov_write_amend_line(&aout, stdout, diag)) return 2;
+  return 0;
 }
 
 /* notary-lang S3 U3: prints the program definitions of the database at PATH
@@ -485,6 +689,8 @@ static int run(const Options *opt, Arena *arena, Diag *diag) {
       return rename_command(opt, arena, &machine, diag);
     case CMD_QUERY:
       return query_command(opt, diag);
+    case CMD_AMEND:
+      return amend_command(opt, arena, &machine, diag);
     case CMD_IR:
     case CMD_ABI:
     case CMD_BUILD:
@@ -497,14 +703,10 @@ int main(int argc, char **argv) {
   Diag diag;
   diag_init(&diag);
   Options opt;
-  int kit = argc > 1 && strcmp(argv[1], "--kit") == 0;
-  int dbarg = argc > kit + 2 && strcmp(argv[kit + 1], "--db") == 0 ? 2 : 0;
-  if (!parse_options(argc - kit - dbarg, argv + kit + dbarg, &opt, &diag)) {
+  if (!parse_options(argc, argv, &opt, &diag)) {
     diag_print(&diag, stderr);
     return usage(stderr);
   }
-  opt.mode = kit ? CHECK_KIT : CHECK_GUEST;
-  opt.db_path = dbarg != 0 ? argv[kit + 2] : "notary.db";
   Arena arena;
   arena_init(&arena, ARENA_LIMIT_BYTES);
   int status = run(&opt, &arena, &diag);

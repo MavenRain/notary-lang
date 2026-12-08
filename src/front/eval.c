@@ -2,6 +2,7 @@
    front/core.h). SHARED by the tcc kits. */
 #include "base/field.h"
 #include "base/merkle.h"
+#include "base/sha256.h"
 #include "db/tree.h"
 #include "front/core.h"
 
@@ -81,7 +82,22 @@ static const char *const OP_NAMES[] = {
   [OP_MAC_KEY_VAL] = "macKeyVal", [OP_SHARE_VAL] = "shareVal", [OP_TRIPLE_VAL] = "tripleVal",
   [OP_MPC_MAC_KEY] = "mpcMacKey", [OP_MPC_TRIPLE] = "mpcTriple", [OP_MPC_SHARE] = "mpcShare",
   [OP_MPC_ADD] = "mpcAdd", [OP_MPC_SUB] = "mpcSub", [OP_MPC_SCALE] = "mpcScale",
-  [OP_MPC_MUL] = "mpcMul", [OP_MPC_CORRUPT] = "mpcCorrupt", [OP_MPC_OPEN] = "mpcOpen"
+  [OP_MPC_MUL] = "mpcMul", [OP_MPC_CORRUPT] = "mpcCorrupt", [OP_MPC_OPEN] = "mpcOpen",
+  [OP_MODEL] = "Model", [OP_PROMPT] = "Prompt", [OP_GENOME] = "Genome",
+  [OP_FITNESS] = "Fitness", [OP_SEED] = "Seed",
+  [OP_GOV_PROOF] = "GovProof", [OP_GOV_REFUSAL] = "GovRefusal",
+  [OP_MODEL_VAL] = "modelVal", [OP_PROMPT_VAL] = "promptVal",
+  [OP_GENOME_VAL] = "genomeVal", [OP_FITNESS_VAL] = "fitnessVal",
+  [OP_SEED_VAL] = "seedVal", [OP_GOV_PROOF_VAL] = "govProofVal",
+  [OP_GOV_REFUSAL_VAL] = "govRefusalVal",
+  [OP_MK_MODEL] = "mkModel", [OP_MK_PROMPT] = "mkPrompt",
+  [OP_PROMPT_BYTES] = "promptBytes", [OP_MK_GENOME] = "mkGenome",
+  [OP_GENOME_BYTES] = "genomeBytes", [OP_GENOME_NAME] = "genomeName",
+  [OP_SEED_FROM_ROOT] = "seedFromRoot", [OP_INFER] = "infer",
+  [OP_SCORE] = "score", [OP_GOV_SELECT] = "govSelect",
+  [OP_GOV_CROSSOVER] = "govCrossover", [OP_GOV_MUTATE] = "govMutate",
+  [OP_GOV_EVOLVE] = "govEvolve", [OP_GOV_PROVE] = "govProve",
+  [OP_GOV_VERIFY] = "govVerify", [OP_AMEND] = "govAmend"
 };
 
 /* The number of arguments of each operation. VARIES: it comes from the
@@ -150,7 +166,18 @@ static const unsigned char OP_ARITY[] = {
   [OP_MAC_KEY_VAL] = VARIES, [OP_SHARE_VAL] = VARIES, [OP_TRIPLE_VAL] = 3,
   [OP_MPC_MAC_KEY] = 3, [OP_MPC_TRIPLE] = 4, [OP_MPC_SHARE] = 5,
   [OP_MPC_ADD] = 4, [OP_MPC_SUB] = 4, [OP_MPC_SCALE] = 4,
-  [OP_MPC_MUL] = 6, [OP_MPC_CORRUPT] = 3, [OP_MPC_OPEN] = 4
+  [OP_MPC_MUL] = 6, [OP_MPC_CORRUPT] = 3, [OP_MPC_OPEN] = 4,
+  [OP_MODEL] = 2, [OP_PROMPT] = 0, [OP_GENOME] = 0,
+  [OP_FITNESS] = 0, [OP_SEED] = 0, [OP_GOV_PROOF] = 0, [OP_GOV_REFUSAL] = 0,
+  [OP_MODEL_VAL] = 6, [OP_PROMPT_VAL] = 1, [OP_GENOME_VAL] = 2,
+  [OP_FITNESS_VAL] = 2, [OP_SEED_VAL] = 4, [OP_GOV_PROOF_VAL] = 4,
+  [OP_GOV_REFUSAL_VAL] = 1,
+  [OP_MK_MODEL] = 3, [OP_MK_PROMPT] = 2, [OP_PROMPT_BYTES] = 2,
+  [OP_MK_GENOME] = 4, [OP_GENOME_BYTES] = 2, [OP_GENOME_NAME] = 2,
+  [OP_SEED_FROM_ROOT] = 2, [OP_INFER] = 4, [OP_SCORE] = 3,
+  [OP_GOV_SELECT] = 4, [OP_GOV_CROSSOVER] = 6, [OP_GOV_MUTATE] = 5,
+  [OP_GOV_EVOLVE] = 9, [OP_GOV_PROVE] = 4, [OP_GOV_VERIFY] = 5,
+  [OP_AMEND] = 7
 };
 
 typedef enum {
@@ -3258,6 +3285,717 @@ static const Value *mpc_open(Machine *m, const Value *const *a, uint32_t n) {
   return make(m, VAL_OP, OP_INR, 0, 1, mpc_fe_to_val(m, pid, v), NULL, NULL);
 }
 
+/* S9 U2: Governance ideal reducers (SHA-256 tagged digest model, total). */
+typedef struct {
+  unsigned char *data;
+  size_t len;
+  size_t cap;
+  int failed;
+} GovBuf;
+
+static void gov_buf_init(GovBuf *b) {
+  b->data = NULL;
+  b->len = 0u;
+  b->cap = 0u;
+  b->failed = 0;
+}
+
+static void gov_buf_free(GovBuf *b) {
+  free(b->data);
+  b->data = NULL;
+  b->len = 0u;
+  b->cap = 0u;
+}
+
+static void gov_buf_raw(GovBuf *b, const void *src, size_t n) {
+  if (b->failed || n == 0u)
+    return;
+  if (n > b->cap - b->len) {
+    size_t want = b->cap == 0u ? 512u : b->cap;
+    unsigned char *next;
+    while (want - b->len < n) {
+      if (want > ((size_t)-1) / 2u) {
+        b->failed = 1;
+        return;
+      }
+      want *= 2u;
+    }
+    next = (unsigned char *)realloc(b->data, want);
+    if (next == NULL) {
+      b->failed = 1;
+      return;
+    }
+    b->data = next;
+    b->cap = want;
+  }
+  memcpy(b->data + b->len, src, n);
+  b->len += n;
+}
+
+static void gov_buf_tag(GovBuf *b, const char *tag) {
+  gov_buf_raw(b, tag, strlen(tag) + 1u);
+}
+
+static void gov_buf_u64(GovBuf *b, uint64_t v) {
+  unsigned char le[8];
+  uint32_t i;
+  for (i = 0u; i < 8u; i++)
+    le[i] = (unsigned char)((v >> (8u * i)) & 0xffu);
+  gov_buf_raw(b, le, 8u);
+}
+
+static void gov_buf_slice(GovBuf *b, const uint8_t *bytes, uint64_t len) {
+  gov_buf_u64(b, len);
+  gov_buf_raw(b, bytes, (size_t)len);
+}
+
+static int gov_buf_finish(Machine *m, GovBuf *b, MDigest *out) {
+  if (b->failed) {
+    gov_buf_free(b);
+    (void)oom(m);
+    return 0;
+  }
+  sha256(b->data, b->len, out->b);
+  gov_buf_free(b);
+  return 1;
+}
+
+static void gov_unpack_bytes(const Value *v, uint8_t *buf, uint64_t *len_out) {
+  uint64_t len = v->args[0]->nat;
+  uint64_t i;
+  for (i = 0u; i < len; i++)
+    buf[i] = (uint8_t)bytes_at(v, i);
+  *len_out = len;
+}
+
+static const Value *gov_digest4_make(Machine *m, Op op_val, const MDigest *d) {
+  const Value *gd_args[4];
+  uint64_t w[4];
+  uint32_t i;
+  rec_pack_words(d, w);
+  for (i = 0u; i < 4u; i++)
+    gd_args[i] = val_nat(m, w[i]);
+  return val_op(m, VAL_OP, op_val, 0, 0, gd_args, 4);
+}
+
+static int gov_model_arg(Machine *m, Op op, const Value *const *a, uint32_t n, uint32_t idx,
+                         uint64_t *mb, uint64_t *mt, MDigest *md, const Value **out) {
+  uint32_t i;
+  if (blocked(m, a[idx], op, 0, 0, a, n, out))
+    return 0;
+  if (!val_is(a[idx], OP_MODEL_VAL) || a[idx]->argc != 6u) {
+    *out = internal(m, "a governance operation on a value that is not a canonical Model");
+    return 0;
+  }
+  for (i = 0u; i < 6u; i++) {
+    if (a[idx]->args[i]->kind != VAL_NAT) {
+      *out = internal(m, "a governance operation on a malformed Model");
+      return 0;
+    }
+  }
+  *mb = a[idx]->args[0]->nat;
+  *mt = a[idx]->args[1]->nat;
+  rec_unpack_words(a[idx]->args + 2u, md);
+  return 1;
+}
+
+static int gov_prompt_arg(Machine *m, Op op, const Value *const *a, uint32_t n, uint32_t idx, const Value **out) {
+  if (blocked(m, a[idx], op, 0, 0, a, n, out))
+    return 0;
+  if (!val_is(a[idx], OP_PROMPT_VAL) || a[idx]->argc != 1u || !bytes_ok(a[idx]->args[0])) {
+    *out = internal(m, "a governance operation on a value that is not a canonical Prompt");
+    return 0;
+  }
+  return 1;
+}
+
+static int gov_genome_arg(Machine *m, Op op, const Value *const *a, uint32_t n, uint32_t idx, const Value **out) {
+  if (blocked(m, a[idx], op, 0, 0, a, n, out))
+    return 0;
+  if (!val_is(a[idx], OP_GENOME_VAL) || a[idx]->argc != 2u ||
+      !bytes_ok(a[idx]->args[0]) || !bytes_ok(a[idx]->args[1])) {
+    *out = internal(m, "a governance operation on a value that is not a canonical Genome");
+    return 0;
+  }
+  return 1;
+}
+
+static int gov_digest4_arg(Machine *m, Op op, Op op_val, const Value *const *a, uint32_t n, uint32_t idx,
+                           MDigest *d, const Value **out) {
+  uint32_t i;
+  if (blocked(m, a[idx], op, 0, 0, a, n, out))
+    return 0;
+  if (!val_is(a[idx], op_val) || a[idx]->argc != 4u) {
+    *out = internal(m, "a governance operation on a non-canonical digest value");
+    return 0;
+  }
+  for (i = 0u; i < 4u; i++) {
+    if (a[idx]->args[i]->kind != VAL_NAT) {
+      *out = internal(m, "a governance operation on a malformed digest value");
+      return 0;
+    }
+  }
+  rec_unpack_words(a[idx]->args, d);
+  return 1;
+}
+
+static int gov_infer_bytes(Machine *m, uint64_t mb, uint64_t mt, const MDigest *md,
+                           const uint8_t *p_bytes, uint64_t p_len, uint64_t out_tok, uint8_t *out_buf) {
+  uint64_t pos = 0u;
+  uint64_t ctr = 0u;
+  while (pos < out_tok) {
+    GovBuf hb;
+    MDigest blk;
+    uint64_t take = out_tok - pos < SHA256_DIGEST ? out_tok - pos : SHA256_DIGEST;
+    gov_buf_init(&hb);
+    gov_buf_tag(&hb, "notary.gov.infer.v1");
+    gov_buf_u64(&hb, mb);
+    gov_buf_u64(&hb, mt);
+    gov_buf_raw(&hb, md->b, SHA256_DIGEST);
+    gov_buf_slice(&hb, p_bytes, p_len);
+    gov_buf_u64(&hb, ctr);
+    if (!gov_buf_finish(m, &hb, &blk))
+      return 0;
+    memcpy(out_buf + pos, blk.b, (size_t)take);
+    pos += take;
+    ctr++;
+  }
+  return 1;
+}
+
+static int gov_score_bytes(Machine *m, const uint8_t *sc, uint64_t sc_len,
+                           const uint8_t *src, uint64_t src_len,
+                           const uint8_t *name, uint64_t name_len, uint64_t *score_out) {
+  GovBuf hb;
+  MDigest d;
+  gov_buf_init(&hb);
+  gov_buf_tag(&hb, "notary.gov.score.v1");
+  gov_buf_slice(&hb, sc, sc_len);
+  gov_buf_slice(&hb, src, src_len);
+  gov_buf_slice(&hb, name, name_len);
+  if (!gov_buf_finish(m, &hb, &d))
+    return 0;
+  *score_out = (uint64_t)d.b[0] | ((uint64_t)d.b[1] << 8);
+  return 1;
+}
+
+static int gov_mutate_bytes(Machine *m, uint64_t mb, uint64_t mt, const MDigest *md,
+                            const MDigest *seed, const uint8_t *src, uint64_t src_len,
+                            const uint8_t *name, uint64_t name_len, uint64_t out_tok, uint8_t *out_src) {
+  GovBuf hb;
+  MDigest ph;
+  gov_buf_init(&hb);
+  gov_buf_tag(&hb, "notary.gov.mutate.v1");
+  gov_buf_raw(&hb, seed->b, SHA256_DIGEST);
+  gov_buf_slice(&hb, src, src_len);
+  gov_buf_slice(&hb, name, name_len);
+  if (!gov_buf_finish(m, &hb, &ph))
+    return 0;
+  return gov_infer_bytes(m, mb, mt, md, ph.b, SHA256_DIGEST, out_tok, out_src);
+}
+
+static int gov_cross_bytes(Machine *m, uint64_t mb, uint64_t mt, const MDigest *md,
+                           const MDigest *seed, const uint8_t *a_src, uint64_t a_src_len,
+                           const uint8_t *a_name, uint64_t a_name_len,
+                           const uint8_t *c_src, uint64_t c_src_len,
+                           const uint8_t *c_name, uint64_t c_name_len,
+                           uint64_t out_tok, uint8_t *out_src) {
+  GovBuf hb;
+  MDigest ph;
+  gov_buf_init(&hb);
+  gov_buf_tag(&hb, "notary.gov.cross.v1");
+  gov_buf_raw(&hb, seed->b, SHA256_DIGEST);
+  gov_buf_slice(&hb, a_src, a_src_len);
+  gov_buf_slice(&hb, a_name, a_name_len);
+  gov_buf_slice(&hb, c_src, c_src_len);
+  gov_buf_slice(&hb, c_name, c_name_len);
+  if (!gov_buf_finish(m, &hb, &ph))
+    return 0;
+  return gov_infer_bytes(m, mb, mt, md, ph.b, SHA256_DIGEST, out_tok, out_src);
+}
+
+static int gov_drbg_seed(Machine *m, const MDigest *seed, uint64_t ctr, MDigest *out) {
+  GovBuf hb;
+  gov_buf_init(&hb);
+  gov_buf_tag(&hb, "notary.gov.drbg.v1");
+  gov_buf_raw(&hb, seed->b, SHA256_DIGEST);
+  gov_buf_u64(&hb, ctr);
+  return gov_buf_finish(m, &hb, out);
+}
+
+static int gov_proof_digest(Machine *m, const uint8_t *sc, uint64_t sc_len,
+                            const uint8_t *src, uint64_t src_len,
+                            const uint8_t *name, uint64_t name_len,
+                            uint64_t sc_val, uint64_t floor_val, uint64_t gate, MDigest *out) {
+  GovBuf hb;
+  gov_buf_init(&hb);
+  gov_buf_tag(&hb, "notary.gov.proof.v1");
+  gov_buf_slice(&hb, sc, sc_len);
+  gov_buf_slice(&hb, src, src_len);
+  gov_buf_slice(&hb, name, name_len);
+  gov_buf_u64(&hb, sc_val);
+  gov_buf_u64(&hb, floor_val);
+  gov_buf_u64(&hb, gate);
+  return gov_buf_finish(m, &hb, out);
+}
+
+static const Value *gov_extract_padded(Machine *m, const Value *src_bytes, uint64_t want_len) {
+  uint8_t buf[BYTES_MAX];
+  uint64_t src_len = src_bytes->args[0]->nat;
+  uint64_t copy_n = want_len < src_len ? want_len : src_len;
+  uint64_t i;
+  if (want_len > BYTES_MAX) {
+    diag_fail(m->diag, "BYTES_RANGE", m->def, "governance bytes length %llu exceeds %u bytes", (unsigned long long)want_len, BYTES_MAX);
+    return NULL;
+  }
+  memset(buf, 0, (size_t)want_len);
+  for (i = 0u; i < copy_n; i++)
+    buf[i] = (uint8_t)bytes_at(src_bytes, i);
+  return bytes_make(m, buf, want_len);
+}
+
+static const Value *gov_mk_model(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  const Value *mm_args[6];
+  uint64_t b = 0u;
+  uint64_t t = 0u;
+  uint64_t w[4];
+  MDigest d;
+  uint64_t i;
+  if (!word_arg(m, OP_MK_MODEL, a, n, 0u, &b, &out) ||
+      !word_arg(m, OP_MK_MODEL, a, n, 1u, &t, &out) ||
+      !bytes_arg(m, OP_MK_MODEL, a, n, 2u, &out))
+    return out;
+  if (a[2]->args[0]->nat != SHA256_DIGEST)
+    return internal(m, "mkModel on Bytes not of length 32");
+  for (i = 0u; i < SHA256_DIGEST; i++)
+    d.b[i] = (unsigned char)bytes_at(a[2], i);
+  rec_pack_words(&d, w);
+  mm_args[0] = val_nat(m, b);
+  mm_args[1] = val_nat(m, t);
+  for (i = 0u; i < 4u; i++)
+    mm_args[2u + i] = val_nat(m, w[i]);
+  return val_op(m, VAL_OP, OP_MODEL_VAL, 0, 0, mm_args, 6);
+}
+
+static const Value *gov_mk_prompt(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t len = 0u;
+  if (!word_arg(m, OP_MK_PROMPT, a, n, 0u, &len, &out) ||
+      !bytes_arg(m, OP_MK_PROMPT, a, n, 1u, &out))
+    return out;
+  return make(m, VAL_OP, OP_PROMPT_VAL, 0, 1, a[1], NULL, NULL);
+}
+
+static const Value *gov_prompt_bytes(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t len = 0u;
+  if (!word_arg(m, OP_PROMPT_BYTES, a, n, 0u, &len, &out) ||
+      !gov_prompt_arg(m, OP_PROMPT_BYTES, a, n, 1u, &out))
+    return out;
+  return gov_extract_padded(m, a[1]->args[0], len);
+}
+
+static const Value *gov_mk_genome(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t src_len = 0u;
+  uint64_t name_len = 0u;
+  if (!word_arg(m, OP_MK_GENOME, a, n, 0u, &src_len, &out) ||
+      !word_arg(m, OP_MK_GENOME, a, n, 1u, &name_len, &out) ||
+      !bytes_arg(m, OP_MK_GENOME, a, n, 2u, &out) ||
+      !bytes_arg(m, OP_MK_GENOME, a, n, 3u, &out))
+    return out;
+  return make(m, VAL_OP, OP_GENOME_VAL, 0, 2, a[2], a[3], NULL);
+}
+
+static const Value *gov_genome_part(Machine *m, Op op, uint32_t part, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t len = 0u;
+  if (!word_arg(m, op, a, n, 0u, &len, &out) ||
+      !gov_genome_arg(m, op, a, n, 1u, &out))
+    return out;
+  return gov_extract_padded(m, a[1]->args[part], len);
+}
+
+static const Value *gov_seed_from_root(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op hid = OP_HASH_SHA256;
+  MDigest rd;
+  MDigest sd;
+  GovBuf hb;
+  unsigned char htag;
+  if (!rec_hid_arg(m, OP_SEED_FROM_ROOT, a, n, &hid, &out) ||
+      !rec_digest_arg(m, OP_SEED_FROM_ROOT, a, n, 1u, OP_ROOT_VAL, hid, &rd, &out))
+    return out;
+  htag = hid == OP_HASH_SHA256 ? 0u : 1u;
+  gov_buf_init(&hb);
+  gov_buf_tag(&hb, "notary.gov.seed.v1");
+  gov_buf_raw(&hb, &htag, 1u);
+  gov_buf_raw(&hb, rd.b, MERKLE_DIGEST);
+  if (!gov_buf_finish(m, &hb, &sd))
+    return NULL;
+  return gov_digest4_make(m, OP_SEED_VAL, &sd);
+}
+
+static const Value *gov_infer(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t b = 0u;
+  uint64_t t = 0u;
+  uint64_t mb = 0u;
+  uint64_t mt = 0u;
+  MDigest md;
+  uint8_t p_buf[BYTES_MAX];
+  uint8_t out_buf[GOV_MAX_TOKENS];
+  uint64_t p_len = 0u;
+  if (!word_arg(m, OP_INFER, a, n, 0u, &b, &out) ||
+      !word_arg(m, OP_INFER, a, n, 1u, &t, &out) ||
+      !gov_model_arg(m, OP_INFER, a, n, 2u, &mb, &mt, &md, &out) ||
+      !gov_prompt_arg(m, OP_INFER, a, n, 3u, &out))
+    return out;
+  if (t == 0u || t > GOV_MAX_TOKENS)
+    return internal(m, "infer with out-of-range token bound");
+  gov_unpack_bytes(a[3]->args[0], p_buf, &p_len);
+  if (!gov_infer_bytes(m, mb, mt, &md, p_buf, p_len, t, out_buf))
+    return NULL;
+  return make(m, VAL_OP, OP_PROMPT_VAL, 0, 1, bytes_make(m, out_buf, t), NULL, NULL);
+}
+
+static const Value *gov_score(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t sc_n = 0u;
+  uint64_t sc_len = 0u;
+  uint64_t src_len = 0u;
+  uint64_t name_len = 0u;
+  uint64_t sc_val = 0u;
+  uint8_t *buf;
+  if (!word_arg(m, OP_SCORE, a, n, 0u, &sc_n, &out) ||
+      !bytes_arg(m, OP_SCORE, a, n, 1u, &out) ||
+      !gov_genome_arg(m, OP_SCORE, a, n, 2u, &out))
+    return out;
+  buf = (uint8_t *)malloc(3u * BYTES_MAX);
+  if (buf == NULL)
+    return oom(m);
+  gov_unpack_bytes(a[1], buf, &sc_len);
+  gov_unpack_bytes(a[2]->args[0], buf + BYTES_MAX, &src_len);
+  gov_unpack_bytes(a[2]->args[1], buf + 2u * BYTES_MAX, &name_len);
+  if (!gov_score_bytes(m, buf, sc_len, buf + BYTES_MAX, src_len, buf + 2u * BYTES_MAX, name_len, &sc_val)) {
+    free(buf);
+    return NULL;
+  }
+  free(buf);
+  return make(m, VAL_OP, OP_FITNESS_VAL, 0, 2, val_nat(m, sc_val), val_nat(m, 1u), NULL);
+}
+
+static const Value *gov_select(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t sc_n = 0u;
+  uint64_t sc_len = 0u;
+  uint64_t src_len = 0u;
+  uint64_t name_len = 0u;
+  uint64_t score_a = 0u;
+  uint64_t score_c = 0u;
+  uint8_t *buf;
+  if (!word_arg(m, OP_GOV_SELECT, a, n, 0u, &sc_n, &out) ||
+      !bytes_arg(m, OP_GOV_SELECT, a, n, 1u, &out) ||
+      !gov_genome_arg(m, OP_GOV_SELECT, a, n, 2u, &out) ||
+      !gov_genome_arg(m, OP_GOV_SELECT, a, n, 3u, &out))
+    return out;
+  buf = (uint8_t *)malloc(3u * BYTES_MAX);
+  if (buf == NULL)
+    return oom(m);
+  gov_unpack_bytes(a[1], buf, &sc_len);
+  gov_unpack_bytes(a[2]->args[0], buf + BYTES_MAX, &src_len);
+  gov_unpack_bytes(a[2]->args[1], buf + 2u * BYTES_MAX, &name_len);
+  if (!gov_score_bytes(m, buf, sc_len, buf + BYTES_MAX, src_len, buf + 2u * BYTES_MAX, name_len, &score_a)) {
+    free(buf);
+    return NULL;
+  }
+  gov_unpack_bytes(a[3]->args[0], buf + BYTES_MAX, &src_len);
+  gov_unpack_bytes(a[3]->args[1], buf + 2u * BYTES_MAX, &name_len);
+  if (!gov_score_bytes(m, buf, sc_len, buf + BYTES_MAX, src_len, buf + 2u * BYTES_MAX, name_len, &score_c)) {
+    free(buf);
+    return NULL;
+  }
+  free(buf);
+  return score_c > score_a ? a[3] : a[2];
+}
+
+static const Value *gov_mutate(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t b = 0u;
+  uint64_t t = 0u;
+  uint64_t mb = 0u;
+  uint64_t mt = 0u;
+  uint64_t src_len = 0u;
+  uint64_t name_len = 0u;
+  MDigest md;
+  MDigest sd;
+  uint8_t out_src[GOV_MAX_TOKENS];
+  uint8_t *buf;
+  if (!word_arg(m, OP_GOV_MUTATE, a, n, 0u, &b, &out) ||
+      !word_arg(m, OP_GOV_MUTATE, a, n, 1u, &t, &out) ||
+      !gov_model_arg(m, OP_GOV_MUTATE, a, n, 2u, &mb, &mt, &md, &out) ||
+      !gov_digest4_arg(m, OP_GOV_MUTATE, OP_SEED_VAL, a, n, 3u, &sd, &out) ||
+      !gov_genome_arg(m, OP_GOV_MUTATE, a, n, 4u, &out))
+    return out;
+  if (t == 0u || t > GOV_MAX_TOKENS)
+    return internal(m, "govMutate with out-of-range token bound");
+  buf = (uint8_t *)malloc(2u * BYTES_MAX);
+  if (buf == NULL)
+    return oom(m);
+  gov_unpack_bytes(a[4]->args[0], buf, &src_len);
+  gov_unpack_bytes(a[4]->args[1], buf + BYTES_MAX, &name_len);
+  if (!gov_mutate_bytes(m, mb, mt, &md, &sd, buf, src_len, buf + BYTES_MAX, name_len, t, out_src)) {
+    free(buf);
+    return NULL;
+  }
+  free(buf);
+  return make(m, VAL_OP, OP_GENOME_VAL, 0, 2, bytes_make(m, out_src, t), a[4]->args[1], NULL);
+}
+
+static const Value *gov_crossover(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t b = 0u;
+  uint64_t t = 0u;
+  uint64_t mb = 0u;
+  uint64_t mt = 0u;
+  uint64_t a_src_len = 0u;
+  uint64_t a_name_len = 0u;
+  uint64_t c_src_len = 0u;
+  uint64_t c_name_len = 0u;
+  MDigest md;
+  MDigest sd;
+  uint8_t out_src[GOV_MAX_TOKENS];
+  uint8_t *buf;
+  if (!word_arg(m, OP_GOV_CROSSOVER, a, n, 0u, &b, &out) ||
+      !word_arg(m, OP_GOV_CROSSOVER, a, n, 1u, &t, &out) ||
+      !gov_model_arg(m, OP_GOV_CROSSOVER, a, n, 2u, &mb, &mt, &md, &out) ||
+      !gov_digest4_arg(m, OP_GOV_CROSSOVER, OP_SEED_VAL, a, n, 3u, &sd, &out) ||
+      !gov_genome_arg(m, OP_GOV_CROSSOVER, a, n, 4u, &out) ||
+      !gov_genome_arg(m, OP_GOV_CROSSOVER, a, n, 5u, &out))
+    return out;
+  if (t == 0u || t > GOV_MAX_TOKENS)
+    return internal(m, "govCrossover with out-of-range token bound");
+  buf = (uint8_t *)malloc(4u * BYTES_MAX);
+  if (buf == NULL)
+    return oom(m);
+  gov_unpack_bytes(a[4]->args[0], buf, &a_src_len);
+  gov_unpack_bytes(a[4]->args[1], buf + BYTES_MAX, &a_name_len);
+  gov_unpack_bytes(a[5]->args[0], buf + 2u * BYTES_MAX, &c_src_len);
+  gov_unpack_bytes(a[5]->args[1], buf + 3u * BYTES_MAX, &c_name_len);
+  if (!gov_cross_bytes(m, mb, mt, &md, &sd, buf, a_src_len, buf + BYTES_MAX, a_name_len,
+                       buf + 2u * BYTES_MAX, c_src_len, buf + 3u * BYTES_MAX, c_name_len, t, out_src)) {
+    free(buf);
+    return NULL;
+  }
+  free(buf);
+  return make(m, VAL_OP, OP_GENOME_VAL, 0, 2, bytes_make(m, out_src, t), a[4]->args[1], NULL);
+}
+
+static const Value *gov_evolve(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t b = 0u;
+  uint64_t t = 0u;
+  uint64_t sc_n = 0u;
+  uint64_t pop = 0u;
+  uint64_t gens = 0u;
+  uint64_t mb = 0u;
+  uint64_t mt = 0u;
+  uint64_t sc_len = 0u;
+  uint64_t elite_len = 0u;
+  uint64_t name_len = 0u;
+  uint64_t elite_score = 0u;
+  uint64_t ctr = 0u;
+  uint64_t g;
+  uint64_t p;
+  MDigest md;
+  MDigest sd;
+  uint8_t *buf;
+  uint8_t *sc_buf;
+  uint8_t *name_buf;
+  uint8_t *elite_buf;
+  uint8_t *base_buf;
+  uint8_t *best_buf;
+  uint8_t cand_buf[GOV_MAX_TOKENS];
+  const Value *res_src;
+  if (!word_arg(m, OP_GOV_EVOLVE, a, n, 0u, &b, &out) ||
+      !word_arg(m, OP_GOV_EVOLVE, a, n, 1u, &t, &out) ||
+      !word_arg(m, OP_GOV_EVOLVE, a, n, 2u, &sc_n, &out) ||
+      !word_arg(m, OP_GOV_EVOLVE, a, n, 3u, &pop, &out) ||
+      !word_arg(m, OP_GOV_EVOLVE, a, n, 4u, &gens, &out) ||
+      !gov_model_arg(m, OP_GOV_EVOLVE, a, n, 5u, &mb, &mt, &md, &out) ||
+      !bytes_arg(m, OP_GOV_EVOLVE, a, n, 6u, &out) ||
+      !gov_digest4_arg(m, OP_GOV_EVOLVE, OP_SEED_VAL, a, n, 7u, &sd, &out) ||
+      !gov_genome_arg(m, OP_GOV_EVOLVE, a, n, 8u, &out))
+    return out;
+  if (t == 0u || t > GOV_MAX_TOKENS || pop == 0u || pop > GOV_POP_MAX || gens == 0u || gens > GOV_GENS_MAX)
+    return internal(m, "govEvolve with out-of-range bounds");
+  buf = (uint8_t *)malloc(5u * BYTES_MAX);
+  if (buf == NULL)
+    return oom(m);
+  sc_buf = buf;
+  name_buf = buf + BYTES_MAX;
+  elite_buf = buf + 2u * BYTES_MAX;
+  base_buf = buf + 3u * BYTES_MAX;
+  best_buf = buf + 4u * BYTES_MAX;
+  gov_unpack_bytes(a[6], sc_buf, &sc_len);
+  gov_unpack_bytes(a[8]->args[0], elite_buf, &elite_len);
+  gov_unpack_bytes(a[8]->args[1], name_buf, &name_len);
+  if (!gov_score_bytes(m, sc_buf, sc_len, elite_buf, elite_len, name_buf, name_len, &elite_score)) {
+    free(buf);
+    return NULL;
+  }
+  for (g = 0u; g < gens; g++) {
+    uint64_t base_len = elite_len;
+    uint64_t best_len = elite_len;
+    uint64_t best_score = elite_score;
+    memcpy(base_buf, elite_buf, (size_t)base_len);
+    memcpy(best_buf, elite_buf, (size_t)best_len);
+    for (p = 0u; p < pop; p++) {
+      MDigest child_seed;
+      uint64_t cand_score = 0u;
+      if (!spend(m, 1u)) {
+        free(buf);
+        return NULL;
+      }
+      if (!gov_drbg_seed(m, &sd, ctr++, &child_seed) ||
+          !gov_mutate_bytes(m, mb, mt, &md, &child_seed, base_buf, base_len, name_buf, name_len, t, cand_buf) ||
+          !gov_score_bytes(m, sc_buf, sc_len, cand_buf, t, name_buf, name_len, &cand_score)) {
+        free(buf);
+        return NULL;
+      }
+      if (cand_score > best_score) {
+        memcpy(best_buf, cand_buf, (size_t)t);
+        best_len = t;
+        best_score = cand_score;
+      }
+    }
+    memcpy(elite_buf, best_buf, (size_t)best_len);
+    elite_len = best_len;
+    elite_score = best_score;
+  }
+  res_src = bytes_make(m, elite_buf, elite_len);
+  free(buf);
+  return make(m, VAL_OP, OP_GENOME_VAL, 0, 2, res_src, a[8]->args[1], NULL);
+}
+
+static const Value *gov_prove(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t sc_n = 0u;
+  uint64_t floor_val = 0u;
+  uint64_t sc_len = 0u;
+  uint64_t src_len = 0u;
+  uint64_t name_len = 0u;
+  uint64_t sc_val = 0u;
+  uint64_t gate;
+  MDigest pf;
+  uint8_t *buf;
+  if (!word_arg(m, OP_GOV_PROVE, a, n, 0u, &sc_n, &out) ||
+      !bytes_arg(m, OP_GOV_PROVE, a, n, 1u, &out) ||
+      !gov_genome_arg(m, OP_GOV_PROVE, a, n, 2u, &out) ||
+      !word_arg(m, OP_GOV_PROVE, a, n, 3u, &floor_val, &out))
+    return out;
+  buf = (uint8_t *)malloc(3u * BYTES_MAX);
+  if (buf == NULL)
+    return oom(m);
+  gov_unpack_bytes(a[1], buf, &sc_len);
+  gov_unpack_bytes(a[2]->args[0], buf + BYTES_MAX, &src_len);
+  gov_unpack_bytes(a[2]->args[1], buf + 2u * BYTES_MAX, &name_len);
+  if (!gov_score_bytes(m, buf, sc_len, buf + BYTES_MAX, src_len, buf + 2u * BYTES_MAX, name_len, &sc_val)) {
+    free(buf);
+    return NULL;
+  }
+  gate = sc_val >= floor_val ? 1u : 0u;
+  if (!gov_proof_digest(m, buf, sc_len, buf + BYTES_MAX, src_len, buf + 2u * BYTES_MAX, name_len, sc_val, floor_val, gate, &pf)) {
+    free(buf);
+    return NULL;
+  }
+  free(buf);
+  return gov_digest4_make(m, OP_GOV_PROOF_VAL, &pf);
+}
+
+static const Value *gov_verify(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t sc_n = 0u;
+  uint64_t floor_val = 0u;
+  uint64_t sc_len = 0u;
+  uint64_t src_len = 0u;
+  uint64_t name_len = 0u;
+  uint64_t sc_val = 0u;
+  uint64_t gate;
+  MDigest want;
+  MDigest got;
+  uint8_t *buf;
+  if (!word_arg(m, OP_GOV_VERIFY, a, n, 0u, &sc_n, &out) ||
+      !bytes_arg(m, OP_GOV_VERIFY, a, n, 1u, &out) ||
+      !gov_genome_arg(m, OP_GOV_VERIFY, a, n, 2u, &out) ||
+      !word_arg(m, OP_GOV_VERIFY, a, n, 3u, &floor_val, &out) ||
+      !gov_digest4_arg(m, OP_GOV_VERIFY, OP_GOV_PROOF_VAL, a, n, 4u, &got, &out))
+    return out;
+  buf = (uint8_t *)malloc(3u * BYTES_MAX);
+  if (buf == NULL)
+    return oom(m);
+  gov_unpack_bytes(a[1], buf, &sc_len);
+  gov_unpack_bytes(a[2]->args[0], buf + BYTES_MAX, &src_len);
+  gov_unpack_bytes(a[2]->args[1], buf + 2u * BYTES_MAX, &name_len);
+  if (!gov_score_bytes(m, buf, sc_len, buf + BYTES_MAX, src_len, buf + 2u * BYTES_MAX, name_len, &sc_val)) {
+    free(buf);
+    return NULL;
+  }
+  gate = sc_val >= floor_val ? 1u : 0u;
+  if (!gov_proof_digest(m, buf, sc_len, buf + BYTES_MAX, src_len, buf + 2u * BYTES_MAX, name_len, sc_val, floor_val, gate, &want)) {
+    free(buf);
+    return NULL;
+  }
+  free(buf);
+  return bool_val(m, mdigest_eq(&want, &got) && gate == 1u);
+}
+
+static const Value *gov_amend(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op hid = OP_HASH_SHA256;
+  MDigest rd;
+  MDigest want;
+  MDigest got;
+  uint64_t sc_n = 0u;
+  uint64_t floor_val = 0u;
+  uint64_t sc_len = 0u;
+  uint64_t src_len = 0u;
+  uint64_t name_len = 0u;
+  uint64_t sc_val = 0u;
+  uint64_t gate;
+  uint8_t *buf;
+  if (!rec_hid_arg(m, OP_AMEND, a, n, &hid, &out) ||
+      !word_arg(m, OP_AMEND, a, n, 1u, &sc_n, &out) ||
+      !bytes_arg(m, OP_AMEND, a, n, 2u, &out) ||
+      !rec_digest_arg(m, OP_AMEND, a, n, 3u, OP_ROOT_VAL, hid, &rd, &out) ||
+      !gov_genome_arg(m, OP_AMEND, a, n, 4u, &out) ||
+      !word_arg(m, OP_AMEND, a, n, 5u, &floor_val, &out) ||
+      !gov_digest4_arg(m, OP_AMEND, OP_GOV_PROOF_VAL, a, n, 6u, &got, &out))
+    return out;
+  buf = (uint8_t *)malloc(3u * BYTES_MAX);
+  if (buf == NULL)
+    return oom(m);
+  gov_unpack_bytes(a[2], buf, &sc_len);
+  gov_unpack_bytes(a[4]->args[0], buf + BYTES_MAX, &src_len);
+  gov_unpack_bytes(a[4]->args[1], buf + 2u * BYTES_MAX, &name_len);
+  if (!gov_score_bytes(m, buf, sc_len, buf + BYTES_MAX, src_len, buf + 2u * BYTES_MAX, name_len, &sc_val)) {
+    free(buf);
+    return NULL;
+  }
+  gate = sc_val >= floor_val ? 1u : 0u;
+  if (!gov_proof_digest(m, buf, sc_len, buf + BYTES_MAX, src_len, buf + 2u * BYTES_MAX, name_len, sc_val, floor_val, gate, &want)) {
+    free(buf);
+    return NULL;
+  }
+  free(buf);
+  if (!mdigest_eq(&want, &got))
+    return make(m, VAL_OP, OP_INL, 0, 1, make(m, VAL_OP, OP_GOV_REFUSAL_VAL, 0, 1, val_nat(m, 1u), NULL, NULL), NULL, NULL);
+  if (gate == 0u)
+    return make(m, VAL_OP, OP_INL, 0, 1, make(m, VAL_OP, OP_GOV_REFUSAL_VAL, 0, 1, val_nat(m, 2u), NULL, NULL), NULL, NULL);
+  return make(m, VAL_OP, OP_INR, 0, 1, a[3], NULL, NULL);
+}
+
 static const Value *reduce_proj(Machine *m, uint32_t inst, uint32_t field, const Value *const *a, uint32_t n) {
   const Value *x = a[0];
   const Value *out;
@@ -3769,6 +4507,12 @@ static const Value *transp_data(Machine *m, const Value *head, const Value *line
   case OP_BK:
   case OP_CT:
   case OP_ABORT:
+  case OP_PROMPT:
+  case OP_GENOME:
+  case OP_FITNESS:
+  case OP_SEED:
+  case OP_GOV_PROOF:
+  case OP_GOV_REFUSAL:
     return base;
   case OP_FIN:
   case OP_KMAP:
@@ -3785,7 +4529,8 @@ static const Value *transp_data(Machine *m, const Value *head, const Value *line
   case OP_CONSISTENCY:
   case OP_SHARE:
   case OP_MAC_KEY:
-  case OP_TRIPLE: {
+  case OP_TRIPLE:
+  case OP_MODEL: {
     const Value *at0 = line_at(m, line, val_iend(m, 0));
     uint32_t level = TRANSP_CONV_BASE + (m->depth + 1u) * 2048u;
     if (at0 == NULL)
@@ -4024,6 +4769,29 @@ static const Value *transp_data(Machine *m, const Value *head, const Value *line
   case OP_MPC_MUL:
   case OP_MPC_CORRUPT:
   case OP_MPC_OPEN:
+  case OP_MODEL_VAL:
+  case OP_PROMPT_VAL:
+  case OP_GENOME_VAL:
+  case OP_FITNESS_VAL:
+  case OP_SEED_VAL:
+  case OP_GOV_PROOF_VAL:
+  case OP_GOV_REFUSAL_VAL:
+  case OP_MK_MODEL:
+  case OP_MK_PROMPT:
+  case OP_PROMPT_BYTES:
+  case OP_MK_GENOME:
+  case OP_GENOME_BYTES:
+  case OP_GENOME_NAME:
+  case OP_SEED_FROM_ROOT:
+  case OP_INFER:
+  case OP_SCORE:
+  case OP_GOV_SELECT:
+  case OP_GOV_CROSSOVER:
+  case OP_GOV_MUTATE:
+  case OP_GOV_EVOLVE:
+  case OP_GOV_PROVE:
+  case OP_GOV_VERIFY:
+  case OP_AMEND:
     return internal(m, "a transport along a line that is not a type");
   }
   return transp_stuck(m, line, phi, base);
@@ -4970,6 +5738,20 @@ static const Value *reduce_op(Machine *m, Op op, uint32_t inst, uint32_t field, 
   case OP_MAC_KEY_VAL:
   case OP_SHARE_VAL:
   case OP_TRIPLE_VAL:
+  case OP_MODEL:
+  case OP_PROMPT:
+  case OP_GENOME:
+  case OP_FITNESS:
+  case OP_SEED:
+  case OP_GOV_PROOF:
+  case OP_GOV_REFUSAL:
+  case OP_MODEL_VAL:
+  case OP_PROMPT_VAL:
+  case OP_GENOME_VAL:
+  case OP_FITNESS_VAL:
+  case OP_SEED_VAL:
+  case OP_GOV_PROOF_VAL:
+  case OP_GOV_REFUSAL_VAL:
     return val_op(m, VAL_OP, op, inst, field, a, n);
   case OP_CTOR:
     return reduce_ctor(m, inst, field, a, n);
@@ -5164,6 +5946,38 @@ static const Value *reduce_op(Machine *m, Op op, uint32_t inst, uint32_t field, 
     return mpc_corrupt(m, a, n);
   case OP_MPC_OPEN:
     return mpc_open(m, a, n);
+  case OP_MK_MODEL:
+    return gov_mk_model(m, a, n);
+  case OP_MK_PROMPT:
+    return gov_mk_prompt(m, a, n);
+  case OP_PROMPT_BYTES:
+    return gov_prompt_bytes(m, a, n);
+  case OP_MK_GENOME:
+    return gov_mk_genome(m, a, n);
+  case OP_GENOME_BYTES:
+    return gov_genome_part(m, op, 0u, a, n);
+  case OP_GENOME_NAME:
+    return gov_genome_part(m, op, 1u, a, n);
+  case OP_SEED_FROM_ROOT:
+    return gov_seed_from_root(m, a, n);
+  case OP_INFER:
+    return gov_infer(m, a, n);
+  case OP_SCORE:
+    return gov_score(m, a, n);
+  case OP_GOV_SELECT:
+    return gov_select(m, a, n);
+  case OP_GOV_CROSSOVER:
+    return gov_crossover(m, a, n);
+  case OP_GOV_MUTATE:
+    return gov_mutate(m, a, n);
+  case OP_GOV_EVOLVE:
+    return gov_evolve(m, a, n);
+  case OP_GOV_PROVE:
+    return gov_prove(m, a, n);
+  case OP_GOV_VERIFY:
+    return gov_verify(m, a, n);
+  case OP_AMEND:
+    return gov_amend(m, a, n);
   case OP_BOOL_IF:
     return reduce_bool_if(m, a, n);
   case OP_BOOL_NOT:

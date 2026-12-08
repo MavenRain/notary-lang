@@ -173,6 +173,8 @@ ir_refused lazy.lang "REFUSE_LOWER: lazy: heap use has no static bound"
 ir_refused hop.lang "REFUSE_LOWER: hopDepth: a recursive fold over a block of families"
 ir_refused fhe.lang "REFUSE_LOWER: fheEntry: the Wasm host does not lower an FHE operation"
 ir_refused mpc.lang "REFUSE_LOWER: mpcEntry: the Wasm host does not lower an MPC operation"
+ir_refused gov.lang "REFUSE_LOWER: govEntry: the Wasm host does not lower a governance operation"
+ir_refused gov-val.lang "REFUSE_LOWER: govValEntry: the Wasm host does not lower a governance operation"
 echo "ir refusals: $irrefusals checked"
 
 # The IR lowerings (S3): `langc
@@ -702,7 +704,7 @@ status=0
 build/langc $(kit examples/kit.txt functions.lang) build examples/functions.lang 2>"$tmp/u.err" || status=$?
 first=$(head -n 1 "$tmp/u.err")
 case "$status:$first" in
-  "2:langc: USAGE: -: build takes one of -o OUT, --c99 OUT, --esm OUT, --native OUT, --plonkish OUT, --air OUT, --fhe OUT, --mpc OUT and --riscv OUT"*) ;;
+  "2:langc: USAGE: -: build takes one of -o OUT, --c99 OUT, --esm OUT, --native OUT, --plonkish OUT, --air OUT, --fhe OUT, --mpc OUT, --riscv OUT and --gov OUT"*) ;;
   *) echo "FAIL usage build no target: want exit 2 and USAGE, got $status: $first"; fail=$((fail + 1)) ;;
 esac
 
@@ -1085,6 +1087,17 @@ mkdir -p "$tmp/s7dir"
   [ "$(printf '%s\n' "$s7a" | wc -l | tr -d ' ')" = 65 ] &&
   [ "$s7a" = "$s7b" ]; } ||
   { echo "FAIL langc export s7 roundtrip: $(head -4 "$tmp/s7.out" | tr '\n' ' ')"; fail=$((fail + 1)); }
+# Row (21): export round-trip with Governance types and ops (S9 U2).
+dbrows=$((dbrows + 1))
+mkdir -p "$tmp/s9dir"
+{ command -v sqlite3 > /dev/null 2>&1 &&
+  build/langc --db "$tmp/s9a.db" add test/db/s9-roundtrip.lang > "$tmp/s9.out" 2>&1 &&
+  build/langc --db "$tmp/s9a.db" export "$tmp/s9dir" >> "$tmp/s9.out" 2>&1 &&
+  build/langc --db "$tmp/s9b.db" add "$tmp/s9dir/program.lang" >> "$tmp/s9.out" 2>&1 &&
+  s9a=$(e5list "$tmp/s9a.db") && s9b=$(e5list "$tmp/s9b.db") &&
+  [ "$(printf '%s\n' "$s9a" | wc -l | tr -d ' ')" = 55 ] &&
+  [ "$s9a" = "$s9b" ]; } ||
+  { echo "FAIL langc export s9 roundtrip: $(head -4 "$tmp/s9.out" | tr '\n' ' ')"; fail=$((fail + 1)); }
 echo "db rows: $dbrows checked"
 
 # S6 U2/U3/U4: shared CIR lowering, gadget witness, E-4 check, PLONKish and AIR JSON (--plonkish / --air).
@@ -1793,6 +1806,415 @@ echo "riscv check rows: $rvokrows checked"
 if ! NOTARY_RV_TEST_DIR="$tmp" build/rvchecktool --cli; then
   fail=$((fail + 1))
 fi
+
+status=0
+got=$(build/govchecktool 2>&1) || status=$?
+govokrows=$(printf '%s\n' "$got" | rg -c '^ok ' || echo 0)
+last=$(printf '%s\n' "$got" | tail -n 1)
+if [ "$status" -ne 0 ] || [ "$govokrows" -ne 60 ] || [ "$last" != "gov model: 60 checks" ]; then
+  echo "FAIL govchecktool: exit $status, ok=$govokrows ($last)"
+  fail=$((fail + 1))
+fi
+echo "gov model: $govokrows checks"
+
+# S9 U3: governance CLI rows (emit + sattool, bit-exact repeat, amend, refusals).
+# Each run uses pop 4, gens 2, max_tok 8 on the 6924-byte fixture model.
+govm=test/gov/fixture.nmod
+govs=test/gov/fixture.scorer
+
+govemit=0
+govrepeat=0
+gov_emit() {
+  # $1 = guest stem, $2.. = the govProve entry names in file order (3 lines for each bundle).
+  gestem=$1
+  shift
+  status=0
+  build/langc --model "$govm" --scorer "$govs" build "test/gov/$gestem.lang" --gov "$tmp/gov-$gestem.json" >/dev/null 2>"$tmp/gov-$gestem.err" || status=$?
+  if [ "$status" -ne 0 ] || [ ! -f "$tmp/gov-$gestem.json" ]; then
+    echo "FAIL gov emit $gestem: exit $status: $(head -n 1 "$tmp/gov-$gestem.err")"
+    fail=$((fail + 1))
+    return 0
+  fi
+  gelines=$(wc -l <"$tmp/gov-$gestem.json" | tr -d ' ')
+  if [ "$gelines" -ne $(($# * 3)) ]; then
+    echo "FAIL gov emit $gestem: want $(($# * 3)) lines, got $gelines"
+    fail=$((fail + 1))
+  fi
+  gerow=0
+  for gename in "$@"; do
+    gehead=$(awk -v n=$((gerow + 1)) 'NR==n' "$tmp/gov-$gestem.json" | cut -c1-80)
+    awk -v n=$((gerow + 2)) 'NR==n' "$tmp/gov-$gestem.json" >"$tmp/gov-$gestem-$gename.json"
+    geclose=$(awk -v n=$((gerow + 3)) 'NR==n' "$tmp/gov-$gestem.json")
+    gecirc=$(cut -c1-120 "$tmp/gov-$gestem-$gename.json")
+    geok=1
+    case "$gehead" in
+      '{"notary-gov":1,"name":"'"$gename"'","model":{'*) ;;
+      *) geok=0 ;;
+    esac
+    case "$gecirc" in
+      '{"notary-plonkish":1,"field":"bn254-fr","circuits":[{"circuit":{"name":"gov.'"$gename"'",'*) ;;
+      *) geok=0 ;;
+    esac
+    satst=0
+    satgot=$(build/sattool "$tmp/gov-$gestem-$gename.json" 2>&1) || satst=$?
+    if [ "$geok" -ne 1 ] || [ "$geclose" != "}" ] || [ "$satst" -ne 0 ] || [ "$satgot" != "ok: 1 circuits, 1 witnesses" ]; then
+      echo "FAIL gov emit $gestem $gename: sattool exit $satst ($satgot), shape $geok, last line '$geclose'"
+      fail=$((fail + 1))
+    else
+      govemit=$((govemit + 1))
+    fi
+    gerow=$((gerow + 3))
+  done
+  status=0
+  build/langc --model "$govm" --scorer "$govs" build "test/gov/$gestem.lang" --gov "$tmp/gov-$gestem-again.json" >/dev/null 2>&1 || status=$?
+  if [ "$status" -ne 0 ] || ! cmp -s "$tmp/gov-$gestem.json" "$tmp/gov-$gestem-again.json"; then
+    echo "FAIL gov repeat $gestem: exit $status, or run 2 is not bit-exact"
+    fail=$((fail + 1))
+  else
+    govrepeat=$((govrepeat + 1))
+  fi
+}
+gov_emit emit1 pfMain
+gov_emit emit2 pfOne pfTwo
+if [ "$govemit" -ne 3 ]; then
+  echo "FAIL gov emit: expected 3 modules, got $govemit"
+  fail=$((fail + 1))
+fi
+echo "gov emit: $govemit modules"
+if [ "$govrepeat" -ne 2 ]; then
+  echo "FAIL gov repeat: expected 2 runs, got $govrepeat"
+  fail=$((fail + 1))
+fi
+echo "gov repeat: $govrepeat runs bit-exact"
+
+govgood=0
+govbad=0
+govamendline='{"amend":"g","entry":"amMain","winner":0,"score":209,"floor":0,"k":13,"rows":4096,"public_count":40,"model_sha256":"fd543533801b5df71834d7fc3fefb2138af3a1234c4e7df72796fd4564e11883","scorer_sha256":"a52560703e602489d967adf981bb7e61654051018b9cade4b57b7aa227e23b63","trace_digest":"956485a0c76c8cf17d31477bb51be1c6d69670d39975c5318214cbf595173e39"}'
+gov_q() {
+  # $1 = DB, $2 = name: the query line, or MISSING.
+  build/langc --db "$1" query name "$2" 2>/dev/null || echo MISSING
+}
+gov_amend_good() {
+  # $1 = tag, $2 = DB, $3 = the store_add counts line. The g of the DB must be the g of want-g.lang.
+  status=0
+  build/langc --db "$2" --model "$govm" --scorer "$govs" amend test/gov/emit1.lang >"$tmp/gov-$1.out" 2>"$tmp/gov-$1.err" || status=$?
+  galines=$(wc -l <"$tmp/gov-$1.out" | tr -d ' ')
+  gacounts=$(head -n 1 "$tmp/gov-$1.out")
+  gaamend=$(tail -n 1 "$tmp/gov-$1.out")
+  gagot=$(gov_q "$2" g)
+  if [ "$status" -ne 0 ] || [ "$galines" -ne 2 ] || [ "$gacounts" != "$3" ] || [ "$gaamend" != "$govamendline" ] || [ "$gagot" != "$govwant" ] || [ -s "$tmp/gov-$1.err" ]; then
+    echo "FAIL gov amend good $1: exit $status, $galines lines, counts $gacounts, g $gagot"
+    fail=$((fail + 1))
+  else
+    govgood=$((govgood + 1))
+  fi
+}
+gov_amend_bad() {
+  # $1 = guest stem, $2 = DB, $3 = byte copy of the DB ("" = the DB must not exist),
+  # $4 = target name, $5 = constraint text of the amend fault line.
+  status=0
+  build/langc --db "$2" --model "$govm" --scorer "$govs" amend "test/gov/$1.lang" >"$tmp/gov-$1.out" 2>"$tmp/gov-$1.err" || status=$?
+  gbfault=$(tail -n 1 "$tmp/gov-$1.out")
+  first=$(head -n 1 "$tmp/gov-$1.err")
+  gbdb=SAME
+  if [ -z "$3" ]; then
+    [ ! -e "$2" ] || gbdb=CREATED
+  else
+    cmp -s "$2" "$3" || gbdb=DIFFER
+  fi
+  gbok=1
+  case "$status:$gbdb:$first" in
+    "1:SAME:langc: GOV_AMEND: "*) ;;
+    *) gbok=0 ;;
+  esac
+  if [ "$gbok" -ne 1 ] || [ "$gbfault" != "{\"fault\":\"amend\",\"hash\":\"\",\"name\":\"$4\",\"constraint\":\"$5\"}" ]; then
+    echo "FAIL gov amend bad $1: exit $status, DB $gbdb, $first, $gbfault"
+    fail=$((fail + 1))
+  else
+    govbad=$((govbad + 1))
+  fi
+}
+build/langc --db "$tmp/gov-want.db" add test/gov/want-g.lang >/dev/null 2>&1 || true
+govwant=$(gov_q "$tmp/gov-want.db" g)
+case "$govwant" in
+  '{"name":"g","hash":"'*) ;;
+  *) echo "FAIL gov amend oracle: the query of want-g.lang gave $govwant"; fail=$((fail + 1)) ;;
+esac
+build/langc --db "$tmp/gov-dep.db" add test/gov/seed-dep.lang >/dev/null 2>&1 || true
+cp "$tmp/gov-dep.db" "$tmp/gov-dep.keep" || true
+cp "$tmp/gov-dep.db" "$tmp/gov-live.db" || true
+build/langc --db "$tmp/gov-type.db" add test/gov/seed-type.lang >/dev/null 2>&1 || true
+cp "$tmp/gov-type.db" "$tmp/gov-type.keep" || true
+govg0=$(gov_q "$tmp/gov-live.db" g)
+govd0=$(gov_q "$tmp/gov-live.db" dep)
+gov_amend_good fresh "$tmp/gov-fresh.db" '{"defs":1,"types":1,"refs":0,"names":1,"repointed":0}'
+gov_amend_good live "$tmp/gov-live.db" '{"defs":2,"types":0,"refs":1,"names":0,"repointed":2}'
+govd1=$(gov_q "$tmp/gov-live.db" dep)
+case "$govd1" in
+  "$govd0") govd1=SAME ;;
+  '{"name":"dep","hash":"'*) ;;
+  *) govd1=BAD ;;
+esac
+if [ "$govg0" = "$govwant" ] || [ "$govd1" = SAME ] || [ "$govd1" = BAD ]; then
+  echo "FAIL gov amend good live: the repoint did not move g and dep (g before: $govg0, dep after: $govd1)"
+  fail=$((fail + 1))
+fi
+gov_amend_bad bad-invalid "$tmp/gov-nocreate.db" "" g "no valid candidate"
+gov_amend_bad bad-floor "$tmp/gov-dep.db" "$tmp/gov-dep.keep" g "score below floor"
+gov_amend_bad bad-proof "$tmp/gov-dep.db" "$tmp/gov-dep.keep" g "GOV_PROOF"
+gov_amend_bad bad-type "$tmp/gov-dep.db" "$tmp/gov-dep.keep" g "store_add refused"
+gov_amend_bad bad-recheck "$tmp/gov-type.db" "$tmp/gov-type.keep" T "TYPE_MISMATCH"
+if [ "$govgood" -ne 2 ] || [ "$govbad" -ne 5 ]; then
+  echo "FAIL gov amend: expected 2 good and 5 bad, got $govgood and $govbad"
+  fail=$((fail + 1))
+fi
+echo "gov amend: $govgood good / $govbad bad refused"
+
+govref=0
+gov_refuse() {
+  # $1 = exit status, $2 = start of stderr line 1 after "langc: ", $3.. = langc arguments.
+  # No output file (gov-x.json, gov-x.elf, gov-x.db) may exist after the run.
+  grwant=$1
+  grpre=$2
+  shift 2
+  rm -f "$tmp/gov-x.json" "$tmp/gov-x.elf" "$tmp/gov-x.db"
+  status=0
+  build/langc "$@" >/dev/null 2>"$tmp/gov-x.err" || status=$?
+  first=$(head -n 1 "$tmp/gov-x.err")
+  grok=1
+  case "$status:$first" in
+    "$grwant:langc: $grpre"*) ;;
+    *) grok=0 ;;
+  esac
+  if [ "$grok" -ne 1 ] || [ -e "$tmp/gov-x.json" ] || [ -e "$tmp/gov-x.elf" ] || [ -e "$tmp/gov-x.db" ]; then
+    echo "FAIL gov refusal ($*): want exit $grwant and $grpre, got $status: $first"
+    fail=$((fail + 1))
+  fi
+  govref=$((govref + 1))
+}
+{ printf 'XXXX'; tail -c +5 "$govm"; } >"$tmp/gov-bad.nmod"
+printf 'BAD!' >"$tmp/gov-bad.scorer"
+gov_refuse 2 "USAGE: -: build --gov needs --model PATH and --scorer PATH" build test/gov/emit1.lang --gov "$tmp/gov-x.json"
+gov_refuse 2 "USAGE: -: build --gov needs --model PATH and --scorer PATH" --model "$govm" build test/gov/emit1.lang --gov "$tmp/gov-x.json"
+gov_refuse 2 "USAGE: -: build --gov needs --model PATH and --scorer PATH" --scorer "$govs" build test/gov/emit1.lang --gov "$tmp/gov-x.json"
+gov_refuse 2 "USAGE: -: amend needs --model PATH and --scorer PATH" --db "$tmp/gov-x.db" amend test/gov/emit1.lang
+gov_refuse 2 "USAGE: -: amend needs --model PATH and --scorer PATH" --db "$tmp/gov-x.db" --model "$govm" amend test/gov/emit1.lang
+gov_refuse 2 "USAGE: -: amend needs --model PATH and --scorer PATH" --db "$tmp/gov-x.db" --scorer "$govs" amend test/gov/emit1.lang
+gov_refuse 2 "USAGE: -: --model and --scorer are valid only with build --gov and amend" --model "$govm" --scorer "$govs" check test/gov/emit1.lang
+gov_refuse 2 "USAGE: -: --model and --scorer are valid only with build --gov and amend" --model "$govm" check test/gov/emit1.lang
+gov_refuse 2 "USAGE: -: --model and --scorer are valid only with build --gov and amend" --model "$govm" --scorer "$govs" build test/gov/emit1.lang --riscv "$tmp/gov-x.elf"
+gov_refuse 2 "USAGE: -: no governance entry" --model "$govm" --scorer "$govs" build test/gov/no-entry.lang --gov "$tmp/gov-x.json"
+gov_refuse 2 "USAGE: -: no amend entry" --db "$tmp/gov-x.db" --model "$govm" --scorer "$govs" amend test/gov/no-entry.lang
+gov_refuse 2 "USAGE: -: amend requires exactly one govAmend entry" --db "$tmp/gov-x.db" --model "$govm" --scorer "$govs" amend test/gov/emit2.lang
+gov_refuse 2 "USAGE: -: build takes one target" --model "$govm" --scorer "$govs" build test/gov/emit1.lang --gov "$tmp/gov-x.json" --riscv "$tmp/gov-x.elf"
+gov_refuse 1 "GOV_MODEL_SIZE: " --model "$govm" --scorer "$govs" build test/gov/wrong-size.lang --gov "$tmp/gov-x.json"
+gov_refuse 1 "GOV_MODEL_FMT: " --model "$tmp/gov-bad.nmod" --scorer "$govs" build test/gov/emit1.lang --gov "$tmp/gov-x.json"
+gov_refuse 1 "GOV_MODEL_FMT: " --db "$tmp/gov-x.db" --model "$tmp/gov-bad.nmod" --scorer "$govs" amend test/gov/emit1.lang
+gov_refuse 1 "GOV_SCORER: " --model "$govm" --scorer "$tmp/gov-bad.scorer" build test/gov/emit1.lang --gov "$tmp/gov-x.json"
+gov_refuse 1 "GOV_SCORER: " --db "$tmp/gov-x.db" --model "$govm" --scorer "$tmp/gov-bad.scorer" amend test/gov/emit1.lang
+gov_refuse 1 "GOV_PROOF: " --model "$govm" --scorer "$govs" build test/gov/bad-proof.lang --gov "$tmp/gov-x.json"
+awk 'BEGIN { for (i = 0; i < 4307; i++) printf "A" }' </dev/null >"$tmp/gov-big.scorer"
+gov_refuse 1 "GOV_SCORER: " --model "$govm" --scorer "$tmp/gov-big.scorer" build test/gov/emit1.lang --gov "$tmp/gov-x.json"
+if [ "$govref" -ne 20 ]; then
+  echo "FAIL gov refusals: expected 20, got $govref"
+  fail=$((fail + 1))
+fi
+echo "gov refusals: $govref checked"
+
+# S9 U4: independent verifier (build/govtool), SHA-256 byte pins, test/govcheck/ negative fixtures, and gov check rows.
+g4m=test/gov/fixture.nmod
+g4s=test/gov/fixture.scorer
+if [ ! -f "$tmp/gov-emit1.json" ]; then
+  build/langc --model "$g4m" --scorer "$g4s" build test/gov/emit1.lang --gov "$tmp/gov-emit1.json" >/dev/null 2>&1 || true
+fi
+if [ ! -f "$tmp/gov-emit2.json" ]; then
+  build/langc --model "$g4m" --scorer "$g4s" build test/gov/emit2.lang --gov "$tmp/gov-emit2.json" >/dev/null 2>&1 || true
+fi
+
+g4ver=0
+g4_verify_bundle() {
+  # $1 = stem (emit1 or emit2), $2 = expected bundle count
+  g4stem=$1
+  g4wantn=$2
+  g4file="$tmp/gov-$g4stem.json"
+  status=0
+  g4got=$(build/govtool --model "$g4m" --scorer "$g4s" "$g4file" 2>&1) || status=$?
+  if [ "$status" -ne 0 ] || [ "$g4got" != "ok: $g4wantn bundles, $g4wantn proofs" ]; then
+    echo "FAIL gov verify $g4stem: govtool exit $status ($g4got)"
+    fail=$((fail + 1))
+    return 0
+  fi
+  g4idx=0
+  while [ "$g4idx" -lt "$g4wantn" ]; do
+    g4line=$((g4idx * 3 + 2))
+    awk -v n="$g4line" 'NR==n' "$g4file" >"$tmp/g4-sat-$g4stem-$g4idx.json"
+    g4satst=0
+    g4satgot=$(build/sattool "$tmp/g4-sat-$g4stem-$g4idx.json" 2>&1) || g4satst=$?
+    if [ "$g4satst" -ne 0 ] || [ "$g4satgot" != "ok: 1 circuits, 1 witnesses" ]; then
+      echo "FAIL gov verify $g4stem #$g4idx: sattool exit $g4satst ($g4satgot)"
+      fail=$((fail + 1))
+    else
+      g4ver=$((g4ver + 1))
+    fi
+    g4idx=$((g4idx + 1))
+  done
+}
+g4_verify_bundle emit1 1
+g4_verify_bundle emit2 2
+if [ "$g4ver" -ne 3 ]; then
+  echo "FAIL gov verify: expected 3 valid, got $g4ver"
+  fail=$((fail + 1))
+fi
+echo "gov verify: $g4ver valid (govtool + sattool)"
+if build/govtool --check-layout --model "$g4m" --scorer "$g4s" "$tmp/gov-emit1.json" >"$tmp/g4-layout.out" 2>"$tmp/g4-layout.err"; then
+  echo "gov layout: 4 noncanonical circuits refused"
+else
+  echo "FAIL gov layout: $(head -n 1 "$tmp/g4-layout.err")"
+  fail=$((fail + 1))
+fi
+
+g4mis=0
+for g4pair in \
+  gov-emit1.json:test/gov/emit1.lang:b77e5af7d886a0de50904e7fcc665d7fdb28bf830368b9b7b26d4f783e65d5ec \
+  gov-emit2.json:test/gov/emit2.lang:e7a639d2013b180c39f2d994c55dcdba25318d547c24f0abdd0326d7d40995b5
+do
+  g4bfile=${g4pair%%:*}
+  g4brest=${g4pair#*:}
+  g4bsrc=${g4brest%%:*}
+  g4bwant=${g4brest#*:}
+  g4bout2="$tmp/g4-re-$g4bfile"
+  rm -f "$g4bout2"
+  status=0
+  build/langc --model "$g4m" --scorer "$g4s" build "$g4bsrc" --gov "$g4bout2" >/dev/null 2>"$tmp/g4b.err" || status=$?
+  g4bgot=""
+  if [ -f "$tmp/$g4bfile" ]; then
+    g4bgot=$(shasum -a 256 "$tmp/$g4bfile" | cut -c1-64)
+  fi
+  if [ "$status" -ne 0 ] || [ ! -f "$tmp/$g4bfile" ] || [ ! -f "$g4bout2" ] || ! cmp -s "$tmp/$g4bfile" "$g4bout2" || [ "$g4bgot" != "$g4bwant" ]; then
+    echo "FAIL gov bytes $g4bfile: build2=$status want $g4bwant, got ${g4bgot:-missing}"
+    fail=$((fail + 1))
+    g4mis=$((g4mis + 1))
+  fi
+done
+echo "gov bytes: 2 outputs pinned, $g4mis mismatches"
+
+g4bad=0
+while read -r g4f g4code; do
+  status=0
+  build/govtool --model "$g4m" --scorer "$g4s" "test/govcheck/$g4f" >"$tmp/g4m.out" 2>"$tmp/g4m.err" || status=$?
+  first=$(head -n 1 "$tmp/g4m.err")
+  case "$status:$first" in
+    "1:govtool: $g4code: "*) ;;
+    *) echo "FAIL gov bad $g4f: want exit 1 $g4code, got $status: $first"; fail=$((fail + 1)) ;;
+  esac
+  g4bad=$((g4bad + 1))
+done <test/govcheck/expect.txt
+
+g4_bad_cli() {
+  g4blabel=$1
+  g4brc=$2
+  g4bcode=$3
+  shift 3
+  status=0
+  "$@" >"$tmp/g4m.out" 2>"$tmp/g4m.err" || status=$?
+  first=$(head -n 1 "$tmp/g4m.err")
+  case "$status:$first" in
+    "$g4brc:govtool: $g4bcode: "*) ;;
+    *) echo "FAIL gov bad $g4blabel: want exit $g4brc $g4bcode, got $status: $first"; fail=$((fail + 1)) ;;
+  esac
+  g4bad=$((g4bad + 1))
+}
+
+g4_bad_mut() {
+  # $1=tag, $2=literal find on line 2, $3=literal replace, $4=govtool code, $5=sattool code (or "")
+  g4mtag=$1
+  G4_PAT=$2
+  G4_REP=$3
+  g4mgc=$4
+  g4msc=$5
+  export G4_PAT G4_REP
+  awk 'BEGIN { pat = ENVIRON["G4_PAT"]; rep = ENVIRON["G4_REP"] } NR==2 { i = index($0, pat); if (i > 0) $0 = substr($0, 1, i - 1) rep substr($0, i + length(pat)) } { print }' "$tmp/gov-emit1.json" >"$tmp/g4-mut-$g4mtag.json"
+  if cmp -s "$tmp/gov-emit1.json" "$tmp/g4-mut-$g4mtag.json"; then
+    echo "FAIL gov bad mut-$g4mtag: mutation did not alter bundle"
+    fail=$((fail + 1))
+    g4bad=$((g4bad + 1))
+    return 0
+  fi
+  status=0
+  build/govtool --model "$g4m" --scorer "$g4s" "$tmp/g4-mut-$g4mtag.json" >"$tmp/g4m.out" 2>"$tmp/g4m.err" || status=$?
+  first=$(head -n 1 "$tmp/g4m.err")
+  g4mok=1
+  case "$status:$first" in
+    "1:govtool: $g4mgc: "*) ;;
+    *) g4mok=0 ;;
+  esac
+  if [ "$g4mok" -ne 1 ]; then
+    echo "FAIL gov bad mut-$g4mtag govtool: want exit 1 $g4mgc, got $status: $first"
+    fail=$((fail + 1))
+  elif [ -n "$g4msc" ]; then
+    awk 'NR==2' "$tmp/g4-mut-$g4mtag.json" >"$tmp/g4-mut-$g4mtag-l2.json"
+    g4satst=0
+    build/sattool "$tmp/g4-mut-$g4mtag-l2.json" >"$tmp/g4s.out" 2>"$tmp/g4s.err" || g4satst=$?
+    g4sfirst=$(head -n 1 "$tmp/g4s.err")
+    case "$g4satst:$g4sfirst" in
+      "1:sattool: $g4msc: "*) ;;
+      *) echo "FAIL gov bad mut-$g4mtag sattool: want exit 1 $g4msc, got $g4satst: $g4sfirst"; fail=$((fail + 1)) ;;
+    esac
+  fi
+  g4bad=$((g4bad + 1))
+}
+
+if [ ! -f "$tmp/gov-bad.nmod" ]; then
+  { printf 'XXXX'; tail -c +5 "$g4m"; } >"$tmp/gov-bad.nmod"
+fi
+if [ ! -f "$tmp/gov-bad.scorer" ]; then
+  printf 'BAD!' >"$tmp/gov-bad.scorer"
+fi
+: >"$tmp/g4-empty.nmod"
+g4_bad_cli bad-model-fmt 1 GOV_MODEL_FMT build/govtool --model "$tmp/gov-bad.nmod" --scorer "$g4s" "$tmp/gov-emit1.json"
+g4_bad_cli bad-model-size 1 GOV_MODEL_SIZE build/govtool --model "$tmp/g4-empty.nmod" --scorer "$g4s" "$tmp/gov-emit1.json"
+g4_bad_cli bad-scorer-fmt 1 GOV_SCORER build/govtool --model "$g4m" --scorer "$tmp/gov-bad.scorer" "$tmp/gov-emit1.json"
+g4_bad_mut gate '{"-":{"f":[11,0]}}' '{"-":{"f":[10,0]}}' GOV_PROOF SAT_GATE
+g4_bad_mut lookup '"tables":[{"f":[12,0]}]' '"tables":[{"f":[0,0]}]' GOV_PROOF SAT_LOOKUP
+g4_bad_mut copy '[{"col":"advice","index":1,"row":0},{"col":"instance","index":0,"row":0}]' '[{"col":"advice","index":1,"row":0},{"col":"instance","index":0,"row":1}]' GOV_PROOF SAT_COPY
+g4_bad_mut feat '"instance":[["0x6",' '"instance":[["0x7",' GOV_SCORER ""
+g4_bad_mut r4ok ',"0x0","0xd1","0x0","0x1"]]}}]}' ',"0x0","0xd1","0x0","0x0"]]}}]}' GOV_AMEND ""
+g4_bad_cli usage-no-args 2 USAGE build/govtool
+g4_bad_cli usage-no-model 2 USAGE build/govtool --scorer "$g4s" "$tmp/gov-emit1.json"
+g4_bad_cli usage-no-scorer 2 USAGE build/govtool --model "$g4m" "$tmp/gov-emit1.json"
+g4_bad_cli usage-bad-flag 2 USAGE build/govtool --bogus "$g4m" --scorer "$g4s" "$tmp/gov-emit1.json"
+g4_bad_cli usage-missing-file 2 USAGE build/govtool --model "$g4m" --scorer "$g4s" "$tmp/no-such-gov-bundle.json"
+
+awk 'BEGIN { printf "NSCR%c%c%c%c%c%c%c%c%c%c%c%c", 1,0,0,0, 64,0,0,0, 30,0,0,0; for (i = 0; i < 2012; i++) printf "%c", 0 }' </dev/null >"$tmp/g4-over.scorer"
+cat >"$tmp/g4-over.json" <<'EOF'
+{"notary-gov":1,"name":"pfMain","model":{"sha256":"fd543533801b5df71834d7fc3fefb2138af3a1234c4e7df72796fd4564e11883","bytes":6924,"max_tok":8},"scorer":{"sha256":"2a004f5028f67b7bd71ca8d97deeb448e4a28194aa46e55897122bec3988b06f","d_in":64,"h":30},"mem":{"model":6924,"infer":942637056,"pop":524288,"scorer":1048576,"peak":944216844,"max":4000000000},"seed":"2a7da0d8046e2239eb9d1e08395ee03e397ed29f5823edbb0179aae4fb4b92f1","pop":32,"gens":1,"floor":0,"trace":[{"gen":0,"elite":0,"score":0,"digest":"0000000000000000000000000000000000000000000000000000000000000000"}],"winner":{"index":0,"score":0,"name":"67","src":"6465662067203a20553634203a3d2037"},"proof":{"k":16,"rows":65605,"public_count":2084},"plonkish":
+{"notary-plonkish":1,"field":"bn254-fr","circuits":[]}
+}
+EOF
+status=0
+build/govtool --model "$g4m" --scorer "$tmp/g4-over.scorer" "$tmp/g4-over.json" >"$tmp/g4m.out" 2>"$tmp/g4m.err" || status=$?
+first=$(head -n 1 "$tmp/g4m.err")
+case "$status:$first" in
+  "1:govtool: GOV_PROOF: static proof rows 65605 exceeds k<=16 bound 65530"*) ;;
+  *) echo "FAIL gov bad proof-rows-over: want exit 1 GOV_PROOF static rows bound, got $status: $first"; fail=$((fail + 1)) ;;
+esac
+g4bad=$((g4bad + 1))
+
+if [ "$g4bad" -ne 32 ]; then
+  echo "FAIL gov bad rows: expected 32, got $g4bad"
+  fail=$((fail + 1))
+fi
+echo "gov bad rows: $g4bad checked"
+
+status=0
+got=$(build/govchecktool --check-rows 2>&1) || status=$?
+g4okrows=$(printf '%s\n' "$got" | rg -c '^ok ' || echo 0)
+last=$(printf '%s\n' "$got" | tail -n 1)
+if [ "$status" -ne 0 ] || [ "$g4okrows" -ne 25 ] || [ "$last" != "gov check rows: 25 checked" ]; then
+  echo "FAIL govchecktool --check-rows: exit $status, ok=$g4okrows ($last)"
+  fail=$((fail + 1))
+fi
+echo "gov check rows: $g4okrows checked"
 
 # design/DESIGN.md keeps the USER request byte-exact, so the scan skips it.
 if rg -n -g '!design/DESIGN.md' '\x{2013}|\x{2014}' . >/dev/null; then

@@ -1,0 +1,10 @@
+-- S9 U3 gov amend refusal: g gets a new type and seed-dep.lang has a dependent.
+def mHash : Bytes 32 := 0x0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20
+def m : Model 6924 8 := mkModel 6924 8 mHash
+def sc : Bytes 4 := 0x10203040
+def root0 : Root Sha256 := logRoot Sha256 (logEmpty Sha256)
+def seed0 : Seed := seedFromRoot Sha256 root0
+def gBool : Genome := mkGenome 20 1 0x6465662067203a20426f6f6c203a3d2074727565 0x67
+def gEv : Genome := govEvolve 6924 8 4 4 2 m sc seed0 gBool
+def pfBool : GovProof := govProve 4 sc gEv 0
+def amBool : Sum GovRefusal (Root Sha256) := govAmend Sha256 4 sc root0 gEv 0 pfBool

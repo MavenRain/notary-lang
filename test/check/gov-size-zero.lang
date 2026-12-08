@@ -1,0 +1,2 @@
+-- GOV_MODEL_SIZE (S9 U2): model size 0 is below minimum 1.
+def bad : Type 0 := Model 0 1

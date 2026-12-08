@@ -1,0 +1,22 @@
+-- S9 U2 gate db round-trip across Governance types and ops.
+def rtHash : Bytes 32 := 0x0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20
+def rtModel : Model 6924 8 := mkModel 6924 8 rtHash
+def rtPrompt : Prompt := mkPrompt 4 0x61626364
+def rtInfer : Prompt := infer 6924 8 rtModel rtPrompt
+def rtPromptB : Bytes 8 := promptBytes 8 rtInfer
+def rtGenomeA : Genome := mkGenome 4 3 0x61626364 0x666f6f
+def rtGenomeB : Genome := mkGenome 4 3 0x7778797a 0x626172
+def rtGenB : Bytes 4 := genomeBytes 4 rtGenomeA
+def rtGenN : Bytes 3 := genomeName 3 rtGenomeA
+def rtRoot : Root Sha256 := logRoot Sha256 (logEmpty Sha256)
+def rtSeed : Seed := seedFromRoot Sha256 rtRoot
+def rtScorer : Bytes 4 := 0x10203040
+def rtFit : Fitness := score 4 rtScorer rtGenomeA
+def rtSel : Genome := govSelect 4 rtScorer rtGenomeA rtGenomeB
+def rtMut : Genome := govMutate 6924 8 rtModel rtSeed rtGenomeA
+def rtCross : Genome := govCrossover 6924 8 rtModel rtSeed rtGenomeA rtGenomeB
+def rtEv : Genome := govEvolve 6924 8 4 2 2 rtModel rtScorer rtSeed rtGenomeA
+def rtProof : GovProof := govProve 4 rtScorer rtEv 0
+def rtVer : Bool := govVerify 4 rtScorer rtEv 0 rtProof
+def rtAmendOk : Sum GovRefusal (Root Sha256) := govAmend Sha256 4 rtScorer rtRoot rtEv 0 rtProof
+def rtAmendBad : Sum GovRefusal (Root Sha256) := govAmend Sha256 4 rtScorer rtRoot rtGenomeB 0 rtProof

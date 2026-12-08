@@ -16,7 +16,8 @@ TARGET = src/wasm.c src/c99.c src/esm.c src/native.c src/plonkish.c src/air.c sr
 CIRCUIT = src/front/circuit.c
 FHE = src/front/fhe.c
 MPC = src/front/mpc.c
-SRC = src/main.c $(FRONT) $(BASE) $(TARGET) $(CIRCUIT) $(FHE) $(MPC)
+GOV = src/gov/model.c src/gov/ga.c src/gov/proof.c src/front/gov.c
+SRC = src/main.c $(FRONT) $(BASE) $(TARGET) $(CIRCUIT) $(FHE) $(MPC) $(GOV)
 FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT)) $(BASE)
 PATH_TOOL = test/pathtool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT)) $(BASE)
 NOTRAP_TOOL = test/notraptool.c
@@ -29,16 +30,18 @@ MPC_TOOL = test/mpctool.c
 S7CHECK_TOOL = test/s7checktool.c $(FHE) $(MPC) $(filter-out src/front/lower.c,$(FRONT)) $(BASE)
 RV_TOOL = test/rvtool.c src/base/sha256.c
 RVCHECK_TOOL = test/rvchecktool.c src/riscv.c
+GOVCHECK_TOOL = test/govchecktool.c $(GOV) src/plonkish.c $(CIRCUIT) $(filter-out src/front/lower.c,$(FRONT)) $(BASE)
+GOV_TOOL = test/govtool.c src/base/sha256.c src/db/fr.c src/base/field.c src/front/base.c
 # The codebase database of slice S3.
 DB = src/db/db.c src/db/store.c src/db/export.c src/db/query.c
 DB_TOOL = test/dbtool.c $(DB) $(BASE) $(filter-out src/front/lower.c,$(FRONT))
-HEADERS = $(wildcard src/*.h src/front/*.h src/base/*.h src/db/*.h)
+HEADERS = $(wildcard src/*.h src/front/*.h src/base/*.h src/db/*.h src/gov/*.h)
 # The SQLite amalgamation probe of slice S1. PIN gives the SQLite version.
 SQLITE_FLAGS = -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DQS=0 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DISABLE_INTRINSIC
 
 .PHONY: build check check-clang clean probe-sqlite
 
-build: build/langc build/fronttool build/pathtool build/notraptool build/ubtool build/esmtool build/dbtool build/sattool build/cirtool build/fhetool build/mpctool build/s7checktool build/rvtool build/rvchecktool
+build: build/langc build/fronttool build/pathtool build/notraptool build/ubtool build/esmtool build/dbtool build/sattool build/cirtool build/fhetool build/mpctool build/s7checktool build/rvtool build/rvchecktool build/govchecktool build/govtool
 
 build/domain.c: domain/domain.lang gen/embed.c
 	mkdir -p build
@@ -101,6 +104,14 @@ build/rvchecktool: $(RVCHECK_TOOL) $(HEADERS)
 	mkdir -p build
 	$(TCC) $(CFLAGS) -o build/rvchecktool $(RVCHECK_TOOL)
 
+build/govchecktool: $(GOVCHECK_TOOL) $(HEADERS) build/domain.c
+	mkdir -p build
+	$(TCC) $(CFLAGS) -o build/govchecktool $(GOVCHECK_TOOL) build/domain.c
+
+build/govtool: $(GOV_TOOL) $(HEADERS)
+	mkdir -p build
+	$(TCC) $(CFLAGS) -o build/govtool $(GOV_TOOL)
+
 build/dbtool: $(DB_TOOL) $(HEADERS) build/domain.c build/probe/sqlite3.o
 	mkdir -p build
 	$(TCC) $(CFLAGS) -Ivendor/sqlite -o build/dbtool $(DB_TOOL) build/domain.c build/probe/sqlite3.o
@@ -131,10 +142,12 @@ check-clang: build/domain.c
 	$(CC) $(CLANG_FLAGS) $(S7CHECK_TOOL) build/domain.c
 	$(CC) $(CLANG_FLAGS) $(RV_TOOL)
 	$(CC) $(CLANG_FLAGS) $(RVCHECK_TOOL)
+	$(CC) $(CLANG_FLAGS) $(GOVCHECK_TOOL) build/domain.c
+	$(CC) $(CLANG_FLAGS) $(GOV_TOOL)
 	$(CC) $(CLANG_FLAGS) -Ivendor/sqlite $(DB_TOOL) build/domain.c
 	$(CC) $(CLANG_FLAGS) -Ivendor/sqlite probe/sqlite-probe.c
 
-check: build/langc build/fronttool build/pathtool build/notraptool build/ubtool build/esmtool build/dbtool build/sattool build/cirtool build/fhetool build/mpctool build/s7checktool build/rvtool build/rvchecktool build/probe/sqlite-probe check-clang
+check: build/langc build/fronttool build/pathtool build/notraptool build/ubtool build/esmtool build/dbtool build/sattool build/cirtool build/fhetool build/mpctool build/s7checktool build/rvtool build/rvchecktool build/govchecktool build/govtool build/probe/sqlite-probe check-clang
 	sh test/gate.sh
 	sh test/review.sh
 	build/fronttool

@@ -1,0 +1,6 @@
+-- TYPE_MISMATCH (S9 U2): govAmend returns Sum GovRefusal (Root h), not Root h.
+def h : Bytes 32 := bytesZero 32
+def r : Root Sha256 := logRoot Sha256 (logEmpty Sha256)
+def g : Genome := mkGenome 4 1 0x01020304 0x61
+def pf : GovProof := govProve 4 0x01020304 g 0
+def bad : Root Sha256 := govAmend Sha256 4 0x01020304 r g 0 pf

@@ -92,7 +92,8 @@ The S1 rulings (USER 2026-11-30; the labels are verbatim in
   the inference of a small distilled scorer model only. The 3 GB model
   makes the candidates (mutation and crossover); its inference has no
   proof. Q-S9-1 fixes the scorer size bound and whether the proof also
-  covers the selection and the commit gate.
+  covers the selection and the commit gate (RULED 2026-12-07: it does,
+  section 10).
 - Q-S1-13. "SP1". (b): the ELF writer targets the SP1 zkVM: its RISC-V ISA
   and its syscall set, at the SP1 release that S8 pins. CLOSED 2026-12-07
   (S8, `SPEC.md` O13): SP1 `v6.3.1` (commit `6a674dddf`), RV64IM ELF64.
@@ -213,8 +214,10 @@ The groups follow R6 and the S1 rulings (section 1). A row is in only if
 the protocol of R6 needs it. S4 implements the first four groups (words,
 field, record and ZK) with check and eval. S7 implements the FHE and MPC
 groups with check and eval (Q-S7-1 and Q-S7-2 of
-`notary-lang-work/USER-ASK.md`). The governance group stays draft until
-slice S9.
+`notary-lang-work/USER-ASK.md`). Slice S9 adds the governance group
+with check and eval (Q-S9-2 to Q-S9-4). The surface name of `amend` is
+`govAmend`, because `kernel/dao.lang` defines `amend` (decision D3; the
+CLI command stays `langc amend`).
 
 | Group | Types | Operations |
 |---|---|---|
@@ -282,7 +285,7 @@ turns a gate row red (14 of 14 killed).
   `GovProof` proves the inference of a small distilled scorer model only.
   The scorer gives the fitness of each candidate. The 3 GB model has no
   inference proof. Q-S9-1 fixes the scorer size bound and the rest of the
-  proof statement.
+  proof statement. S9 measured the bound (section 10).
 
 ## 7. Targets
 
@@ -385,8 +388,17 @@ and O1 are in `docs/STATUS.md`). S8 mutants
 | S10 | `fmt`, `check --json`, `query`, `mcp`, `SKILL.md`, `AGENTS.md`, the README table, `docs/TOKENS.md` | `fmt` fixed point; MCP calls answer; the token table is reproducible |
 | S11 | Discovery and funding files, the OpenAPI description, the x402 endpoint, the registry entry | the 402 response carries the price; the files validate |
 
-Status 2026-12-07: slices S1 to S8 are complete (`SPEC.md` section 10). S9
-is next.
+Status 2026-12-07: slices S1 to S9 are complete (`SPEC.md` section 10).
+S9 closed Q-S9-1 with a measured single-proof bound within `k <= 16`:
+`D_in 64`, `H 29`, `pop 32` gives 63,429 rows (at most 65,530), and `H
+30` gives 65,605 rows and a `GOV_PROOF` refusal. The S9 gate rows: 60
+gov model checks, 3 gov emit modules, 2 bit-exact repeat runs, 2 good
+and 5 refused amendments, 20 gov refusals, 3 valid bundles (`govtool`
+and `sattool`), 2 pinned outputs with 0 mismatches, 32 gov bad rows and
+25 gov check rows. Two S9 decisions are not USER rulings: D3 (the
+surface name `govAmend`, section 5) and D10 (the model load keeps one
+copy of the file and reads it in chunks of at most 64 KiB, so the E-8
+closed form did not change). S10 is next.
 
 ## 10. Open questions (later slices)
 
@@ -416,3 +428,8 @@ question asks it.
   PLONKish prover can take in one proof (S9 measures it), and the
   `GovProof` also proves the selection and the commit gate. (b) The
   scorer inference only.
+  RULED 2026-12-07 (USER): (a). Measured in S9: one BN254 PLONKish proof
+  within `k <= 16` has `pop * (H * (D_in + 4) + 10) + 5` rows, at most
+  65,530. `D_in 64`, `H 29`, `pop 32` gives 63,429 rows and passes; `H
+  30` gives 65,605 rows and gets `GOV_PROOF` (`SPEC.md` section 7 and
+  O19).

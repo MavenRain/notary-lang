@@ -113,7 +113,11 @@ static const char *const EX_PLAIN_OK[] = {
   "fheNot", "fheAnd", "fheOr", "fheXor", "fheMux",
   "Share", "MacKey", "Triple", "Abort", "abort",
   "mpcMacKey", "mpcTriple", "mpcShare", "mpcAdd", "mpcSub",
-  "mpcScale", "mpcMul", "mpcCorrupt", "mpcOpen"
+  "mpcScale", "mpcMul", "mpcCorrupt", "mpcOpen",
+  "Model", "Prompt", "Genome", "Fitness", "Seed", "GovProof", "GovRefusal",
+  "mkModel", "mkPrompt", "promptBytes", "mkGenome", "genomeBytes", "genomeName",
+  "seedFromRoot", "infer", "score", "govSelect", "govCrossover", "govMutate",
+  "govEvolve", "govProve", "govVerify", "govAmend"
 };
 
 /* ---- decoder ---- */

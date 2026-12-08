@@ -1,0 +1,2 @@
+-- S9 U3 gov amend oracle: the definition of g that the winner genome of emit1.lang carries.
+def g : U64 := 7

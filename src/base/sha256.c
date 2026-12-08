@@ -61,33 +61,61 @@ static void sha256_compress(uint32_t state[8], const unsigned char *block) {
     state[i] += v[i];
 }
 
-void sha256(const unsigned char *data, size_t size, unsigned char digest[SHA256_DIGEST]) {
-  uint32_t state[8];
-  unsigned char block[SHA256_BLOCK];
-  uint64_t bits = (uint64_t)size * 8u;
-  size_t done = 0;
-  size_t rest;
+void sha256_init(Sha256Ctx *ctx) {
   for (unsigned i = 0; i < 8; i++)
-    state[i] = sha256_initial_hash[i];
-  for (; size - done >= SHA256_BLOCK; done += SHA256_BLOCK)
-    sha256_compress(state, data + done);
+    ctx->state[i] = sha256_initial_hash[i];
+  ctx->total = 0u;
+  ctx->filled = 0u;
+}
+
+void sha256_update(Sha256Ctx *ctx, const unsigned char *data, size_t size) {
+  size_t off = 0u;
+  if (size == 0u)
+    return;
+  ctx->total += (uint64_t)size;
+  if (ctx->filled > 0u) {
+    size_t need = (size_t)SHA256_BLOCK - ctx->filled;
+    size_t take = size < need ? size : need;
+    for (size_t i = 0u; i < take; i++)
+      ctx->block[ctx->filled + i] = data[i];
+    ctx->filled += take;
+    off += take;
+    if (ctx->filled == (size_t)SHA256_BLOCK) {
+      sha256_compress(ctx->state, ctx->block);
+      ctx->filled = 0u;
+    }
+  }
+  for (; size - off >= (size_t)SHA256_BLOCK; off += (size_t)SHA256_BLOCK)
+    sha256_compress(ctx->state, data + off);
+  for (; off < size; off++)
+    ctx->block[ctx->filled++] = data[off];
+}
+
+void sha256_final(Sha256Ctx *ctx, unsigned char digest[SHA256_DIGEST]) {
+  uint64_t bits = ctx->total * 8u;
+  size_t rest = ctx->filled;
   /* The pad (section 5.1.1): 0x80, zero bytes, then the 64-bit length in
      bits. A tail of 56 bytes or more leaves no room for the length, so the
      pad takes a second block. */
-  rest = size - done;
-  for (size_t i = 0; i < rest; i++)
-    block[i] = data[done + i];
-  block[rest] = 0x80u;
-  for (size_t i = rest + 1; i < SHA256_BLOCK; i++)
-    block[i] = 0;
-  if (rest + 9 > SHA256_BLOCK) {
-    sha256_compress(state, block);
-    for (size_t i = 0; i < SHA256_BLOCK; i++)
-      block[i] = 0;
+  ctx->block[rest] = 0x80u;
+  for (size_t i = rest + 1u; i < (size_t)SHA256_BLOCK; i++)
+    ctx->block[i] = 0u;
+  if (rest + 9u > (size_t)SHA256_BLOCK) {
+    sha256_compress(ctx->state, ctx->block);
+    for (size_t i = 0u; i < (size_t)SHA256_BLOCK; i++)
+      ctx->block[i] = 0u;
   }
-  for (unsigned i = 0; i < 8; i++)
-    block[SHA256_BLOCK - 1 - i] = (unsigned char)(bits >> (8 * i));
-  sha256_compress(state, block);
-  for (unsigned i = 0; i < SHA256_DIGEST; i++)
-    digest[i] = (unsigned char)(state[i / 4] >> (24 - 8 * (i % 4)));
+  for (unsigned i = 0u; i < 8u; i++)
+    ctx->block[SHA256_BLOCK - 1u - i] = (unsigned char)(bits >> (8u * i));
+  sha256_compress(ctx->state, ctx->block);
+  for (unsigned i = 0u; i < SHA256_DIGEST; i++)
+    digest[i] = (unsigned char)(ctx->state[i / 4u] >> (24u - 8u * (i % 4u)));
+  ctx->filled = 0u;
+}
+
+void sha256(const unsigned char *data, size_t size, unsigned char digest[SHA256_DIGEST]) {
+  Sha256Ctx ctx;
+  sha256_init(&ctx);
+  sha256_update(&ctx, data, size);
+  sha256_final(&ctx, digest);
 }

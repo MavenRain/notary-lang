@@ -5,14 +5,15 @@ that uses multi-value results, to a C99 source file, to a native
 executable, to an ES module (S5) or to a static RV64IM ELF64 image for
 SP1 `v6.3.1` (S8).
 One C99 program, `build/langc`, holds the parser, the checker, the
-evaluator, the lowering to a first-order IR and the 5 run target writers
-(plus the circuit, FHE and MPC printers).
+evaluator, the lowering to a first-order IR, the 5 run target writers,
+the circuit, FHE and MPC printers, and the Governance bundle target and
+R4 `amend` driver (S9).
 `$(CC)` links it with libtcc; TinyCC builds the other tools.
 
 ## Files
 
 These files make the language, its 5 run targets, its 2 circuit
-targets and its FHE and MPC targets:
+targets, its FHE and MPC targets, and its Governance target:
 
 - the front end: `src/front/`, `src/ir.h`, `src/target.h` and
   `src/main.c`
@@ -55,6 +56,14 @@ targets and its FHE and MPC targets:
   and `test/db/s7-roundtrip.lang`
 - the S8 RISC-V tools and fixtures: `test/rvtool.c`,
   `test/rvchecktool.c` and `test/rvcheck/expect.txt`
+- the S9 Governance files, tools and fixtures: `src/gov/model.h`,
+  `src/gov/model.c`, `src/gov/ga.h`, `src/gov/ga.c`, `src/gov/proof.h`,
+  `src/gov/proof.c`, `src/front/gov.h`, `src/front/gov.c`, the streaming
+  `Sha256Ctx` API in `src/base/sha256.h` and `src/base/sha256.c`,
+  `test/govtool.c`, `test/govchecktool.c`, `test/gov/` (including
+  `fixture.nmod` and `fixture.scorer`), `test/govcheck/`,
+  `examples/gov.lang`, `test/db/s9-roundtrip.lang` and
+  `test/ir/gov-val.lang`
 - the differential files: `test/grid.awk`, `test/run-wasm.mjs` and
   `test/run-esm.mjs`. They run in the gate (see "Gate").
 - the build and gate files: `Makefile`, `test/gate.sh` and `PIN`
@@ -75,11 +84,11 @@ make check-clang
 `build/domain.c`. Then it builds `build/probe/sqlite3-cc.o` with `$(CC)`
 and links `build/langc` with `$(CC)` against `build/probe/sqlite3-cc.o`
 and `$(TCC_HOME)/lib/libtcc.a` (with `-DTCC_LIB_DIR` in `TCC_FLAGS`,
-because `libtcc.a` is Mach-O and a TinyCC link fails). The 14 tools
+because `libtcc.a` is Mach-O and a TinyCC link fails). The 16 tools
 `fronttool`, `pathtool`, `notraptool`, `ubtool`, `esmtool`, `dbtool`,
 `sattool`, `cirtool`, `fhetool`, `mpctool`, `s7checktool`, `rvtool`,
-`rvchecktool` and `sqlite-probe` stay on `$(TCC)`. The domain is part of
-the executable.
+`rvchecktool`, `govchecktool`, `govtool` and `sqlite-probe` stay on
+`$(TCC)`. The domain is part of the executable.
 `check-clang` compiles the same sources with
 `cc -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only`.
 `check` does both steps, then runs `test/gate.sh`.
@@ -120,16 +129,21 @@ build/langc check PROG
 build/langc eval PROG NAME [ARGS...]
 build/langc ir PROG
 build/langc abi PROG
-build/langc build PROG {-o OUT [--runtime] | --c99 OUT | --esm OUT | --native OUT | --plonkish OUT | --air OUT | --fhe OUT | --mpc OUT | --riscv OUT}
+build/langc [--model PATH --scorer PATH] build PROG {-o OUT [--runtime] | --c99 OUT | --esm OUT | --native OUT | --plonkish OUT | --air OUT | --fhe OUT | --mpc OUT | --riscv OUT | --gov OUT}
 build/langc [--db PATH] add PROG
 build/langc [--db PATH] export DIR
 build/langc [--db PATH] rename OLD NEW
 build/langc [--db PATH] query FORM ARG
+build/langc [--db PATH] --model PATH --scorer PATH amend PROG
 ```
 
-`add`, `export`, `rename` and `query` use the codebase database (`--db
-PATH`, default `notary.db` in the current directory). The README section
-"Codebase verbs" gives each verb and the 5 query forms.
+`add`, `export`, `rename`, `query` and `amend` use the codebase database
+(`--db PATH`, default `notary.db` in the current directory). The README
+section "Codebase verbs" gives each verb and the 5 query forms.
+`--model PATH` and `--scorer PATH` are global options. `build --gov OUT`
+and `amend` require both flags; omitting either gives `USAGE` (exit 2).
+Passing `--model` or `--scorer` to any other command or build target
+gives `USAGE` (exit 2).
 
 - `check` prints `ok`, or refuses the program.
 - `eval` prints the normal form of `NAME`. Each argument is a decimal
@@ -140,8 +154,9 @@ PATH`, default `notary.db` in the current directory). The README section
   source file (`--c99 OUT`), a native executable (`--native OUT`), an
   ES module (`--esm OUT`), a PLONKish circuit (`--plonkish OUT`, BN254
   relations only), an AIR (`--air OUT`, Goldilocks relations only), an
-  FHE op graph (`--fhe OUT`), an MPC circuit (`--mpc OUT`) or a static
-  RV64IM ELF64 image for SP1 `v6.3.1` (commit `6a674dddf`, `--riscv OUT`).
+  FHE op graph (`--fhe OUT`), an MPC circuit (`--mpc OUT`), a static
+  RV64IM ELF64 image for SP1 `v6.3.1` (commit `6a674dddf`, `--riscv OUT`)
+  or a Governance bundle (`--gov OUT`, the 10th build target).
   A circuit target writes one JSON file with the circuit and the witness
   of each `zkProve` definition, after the E-4 check (`SPEC.md` section
   7). A refusal has one of the codes `CIRCUIT_ENTRY`, `CIRCUIT_FIELD`,
@@ -155,8 +170,20 @@ PATH`, default `notary.db` in the current directory). The README section
   and `MPC_CHECK`. `--riscv` writes an RV64IM ELF64 image from the same
   no-trap IR and unlinks `OUT` on failure; its writer refusal codes are
   `RISCV_DEPTH`, `RISCV_LIMIT` and `REFUSE_LOWER` (plus `OOM` and `IO`).
+  `--gov` requires `--model PATH` and `--scorer PATH`, writes a 3-line
+  `notary-gov` v1 JSON bundle for each `govProve` entry (with the
+  embedded `notary-plonkish` v1 circuit on line 2) to a temporary file
+  and renames it atomically to `OUT` (unlinking the temp file on
+  failure). Its refusal codes are `GOV_MODEL_SIZE`, `GOV_MODEL_FMT`,
+  `GOV_LIMIT`, `GOV_MEM`, `GOV_SCORER`, `GOV_PROOF`, `USAGE` and `IO`.
   On Wasm, `--runtime` gives the same bytes.
   Passing two targets or an unknown flag gives a usage error (exit 2).
+- `amend` requires `--model PATH` and `--scorer PATH` and runs one
+  `govAmend` entry. Steps 1 to 3 (model load, scorer load, deterministic
+  GA, `GovProof` generation and `cir_check`) complete before the
+  database opens. Step 4 commits the winning genome in one atomic R4
+  `store_add` and `add_recheck` transaction, or rolls back with
+  `GOV_AMEND` and a JSON fault line.
 
 The exit status is 0 for success, 1 for a refused program and 2 for a
 usage or IO error. A diagnostic on stderr has the form
@@ -251,6 +278,18 @@ The S5 targets enforce the same no-trap contract:
   guest with SHA-256 `COMMIT` and `HALT(0)` verification.
   `test/rvchecktool.c` (`build/rvchecktool`) gives 28 check rows of the
   writer.
+- Governance bundle (`src/front/gov.c`, `src/gov/model.c`,
+  `src/gov/ga.c`, `src/gov/proof.c`): loads an `NMOD` v1 model with
+  single-copy streaming I/O and chunked SHA-256 (`<= 65,536` B buffer),
+  runs pure integer C99 inference (no `float`, `double`, `libm` or
+  `__int128`), scores candidates with a `SCORER` v1 2-layer integer ReLU
+  MLP, runs the deterministic SHA-256 counter-DRBG genetic algorithm and
+  emits one BN254 `notary-plonkish` v1 `GovProof` circuit within
+  `k <= 16` (`<= 65,530` rows), checked by `cir_check`. `test/govtool.c`
+  (`build/govtool`) is an independent verifier linking only `sha256.c`,
+  `fr.c`, `field.c` and `front/base.c`. `test/govchecktool.c`
+  (`build/govchecktool`) runs 60 default model checks and 25
+  `--check-rows` checks.
 
 The differential row runs each case across `wasm`, `c99-cc`, `c99-tcc`,
 `c99-ubsan`, `native`, `esm` and `riscv` and compares every result with
@@ -298,32 +337,32 @@ how to replace the sample domain.
 
 | Line | What the gate does |
 |---|---|
-| `examples: 41 checked, 0 failed` | `langc check` accepts each `examples/*.lang` file (including `words.lang`, `field.lang`, `record.lang` and `zk.lang`) |
+| `examples: 42 checked, 0 failed` | `langc check` accepts each `examples/*.lang` file (including `words.lang`, `field.lang`, `record.lang`, `zk.lang` and `gov.lang`) |
 | `parse refusals: 21 checked` | each `test/parse` file fails with the code in `test/parse/expect.txt`; one file has 1100 nested parentheses, and four S4 files test bad `0x...` hex literals |
-| `check refusals: 217 checked` | each `test/check` file fails with the code in `test/check/expect.txt`; the `PATH_END` message shows both normal forms |
+| `check refusals: 239 checked` | each `test/check` file fails with the code in `test/check/expect.txt`; the `PATH_END` message shows both normal forms |
 | `kit-only refusals: 10 checked` | each `REFUSE_KIT` row refuses a kit item in guest mode only: `langc --kit check` accepts the file |
 | `time hint: 1 checked` | a `REFUSE_TIME` refusal names the op-count form (`len r`, an `OpPos`) |
-| `evals: 242 checked` | `langc eval` gives each result in `test/eval/expect.txt` (including the S4 Words, Field, RFC 9162 Record, Poseidon2 Record and ZK rows, and the 49 S7 FHE and MPC rows) |
+| `evals: 265 checked` | `langc eval` gives each result in `test/eval/expect.txt` (including the S4 Words, Field, RFC 9162 Record, Poseidon2 Record and ZK rows, the 49 S7 FHE and MPC rows, and the S9 Governance rows) |
 | `builds: 1 checked` | `langc --kit build examples/functions.lang -o OUT` writes a module that `wasm-validate` accepts |
-| `ir: 41 lowered` | `langc ir` lowers each `examples/*.lang` file (with its flag from `examples/kit.txt`) and gives one `func` line for each `abi` line; `examples/functions.lang` keeps at least one entry |
-| `ir refusals: 8 checked` | `langc --kit ir` refuses `test/ir/closure.lang`, `kmap.lang`, `tree.lang`, `spine.lang`, `lazy.lang`, `hop.lang`, `fhe.lang` and `mpc.lang`, each with its code |
+| `ir: 42 lowered` | `langc ir` lowers each `examples/*.lang` file (with its flag from `examples/kit.txt`) and gives one `func` line for each `abi` line; `examples/functions.lang` keeps at least one entry |
+| `ir refusals: 10 checked` | `langc --kit ir` refuses `test/ir/closure.lang`, `kmap.lang`, `tree.lang`, `spine.lang`, `lazy.lang`, `hop.lang`, `fhe.lang`, `mpc.lang`, `gov.lang` and `gov-val.lang`, each with its code |
 | `ir lowerings: 2 lowered` | the `langc --kit ir` text of `test/ir/natops.lang` and `test/ir/block.lang` is `test/ir/natops.ir` and `test/ir/block.ir` |
 | `notrap modules: 4 checked` | `langc build` writes the modules of `test/ir/natops.lang`, `test/ir/block.lang` and `examples/state-no-history.lang`, and `wasm-validate` accepts each one. `build/notraptool` (`test/notraptool.c`) accepts these three modules and the module of `examples/functions.lang`: no `unreachable`, no `memory.grow`, only the opcodes of `src/wasmop.h`, a divisor guard before each `i64.div_u` and `i64.rem_u`, and memory 0 with maximum = minimum. `build` lowers the `state` family of `examples/state-no-history.lang` as a plain family |
 | `notrap bad rows: 9 checked` | `build/notraptool` refuses each module of `test/notrap/bad/` (`wat2wasm` makes it from its `.wat` file): exit 1 and the message of its line in `test/notrap/bad/expect.txt`. The 9 modules have `unreachable`, `memory.grow`, an `i64.div_u` and an `i64.rem_u` with no guard, a memory maximum above the minimum, a memory with no maximum, `i32.add` (an opcode that is not in `src/wasmop.h`), a `call` in function 0 (the allocator) and a `call` whose target is not function 0 |
 | `spine evals: 10 checked` | `langc --kit eval` gives each eval of `test/ir/spine.lang` at 4 |
-| `wasm: 44 modules valid` | all examples, `test/ir/natops.lang`, `test/ir/block.lang` and `test/ir/proof-trap.lang` pass validation and `build/notraptool` |
-| `c99: 44 modules built` | all 44 modules emit C99 (`--c99`) and build with `cc -std=c99 -Wall -Wextra -Werror` and `tcc -std=c99 -Wall -Werror` |
-| `ub modules: 44 checked` | `build/ubtool` accepts all 44 generated C99 modules |
-| `ubsan: 44 modules, 0 reports` | all 44 C99 modules build and run under clang UBSan (`-fsanitize=undefined,integer -fno-sanitize=unsigned-integer-overflow -fno-sanitize-recover=all`) with zero reports |
-| `native: 44 built` | all 44 modules build native executables in process via `--native` (libtcc) |
-| `esm: 44 modules` | all 44 modules emit ES modules (`--esm`) |
-| `esm modules: 44 checked` | `build/esmtool` accepts all 44 generated ES modules |
-| `riscv: 44 modules checked` | `build/rvtool --check` accepts all 44 generated RV64IM ELF64 images (SP1 layout, 30-form allowlist and `ecall` prefix check) |
+| `wasm: 45 modules valid` | all examples, `test/ir/natops.lang`, `test/ir/block.lang` and `test/ir/proof-trap.lang` pass validation and `build/notraptool` |
+| `c99: 45 modules built` | all 45 modules emit C99 (`--c99`) and build with `cc -std=c99 -Wall -Wextra -Werror` and `tcc -std=c99 -Wall -Werror` |
+| `ub modules: 45 checked` | `build/ubtool` accepts all 45 generated C99 modules |
+| `ubsan: 45 modules, 0 reports` | all 45 C99 modules build and run under clang UBSan (`-fsanitize=undefined,integer -fno-sanitize=unsigned-integer-overflow -fno-sanitize-recover=all`) with zero reports |
+| `native: 45 built` | all 45 modules build native executables in process via `--native` (libtcc) |
+| `esm: 45 modules` | all 45 modules emit ES modules (`--esm`) |
+| `esm modules: 45 checked` | `build/esmtool` accepts all 45 generated ES modules |
+| `riscv: 45 modules checked` | `build/rvtool --check` accepts all 45 generated RV64IM ELF64 images (SP1 layout, 30-form allowlist and `ecall` prefix check) |
 | `differential: 2001 cases x 5 targets, 0 mismatches` | `langc eval` and all 7 columns (`wasm`, `c99-cc`, `c99-tcc`, `c99-ubsan`, `native`, `esm`, `riscv`) agree on every grid case; a trap, throw, signal or non-zero exit fails |
 | `ub bad rows: 21 checked` | `build/ubtool` refuses each of the 21 bad C99 fixtures in `test/ub/bad/` with its message in `test/ub/bad/expect.txt` |
 | `esm bad rows: 13 checked` | `build/esmtool` refuses each of the 13 bad ES module fixtures in `test/esm/bad/` with its message in `test/esm/bad/expect.txt` |
 | `sqlite: PROBE OK sqlite 3.54.1 tables 5 defs 1 foreign_keys 0` | `build/probe/sqlite-probe` makes the schema in a fresh file, writes and reads one `defs` row; the S1 baseline (`foreign_keys 0`) |
-| `db rows: 22 checked` | the codebase database rows (1) to (19) with the export-alias check and (8b): the Poseidon2 KAT, the hash pin, alpha-equal and changed hashes, foreign keys, export then add, export database alias, refused add, repoint and re-check, rename, query, busy fault, `ROLLBACK`, term and type export order, S4 Words, Field, Record and ZK round-trips, and the S7 FHE and MPC round-trip of `test/db/s7-roundtrip.lang` (`build/dbtool`, `test/db/`) |
+| `db rows: 23 checked` | the codebase database rows (1) to (19) with the export-alias check and (8b): the Poseidon2 KAT, the hash pin, alpha-equal and changed hashes, foreign keys, export then add, export database alias, refused add, repoint and re-check, rename, query, busy fault, `ROLLBACK`, term and type export order, S4 Words, Field, Record and ZK round-trips, the S7 FHE and MPC round-trip of `test/db/s7-roundtrip.lang`, and the S9 Governance round-trip of `test/db/s9-roundtrip.lang` (`build/dbtool`, `test/db/`) |
 | `circuit lowerings: 2 lowered` | `langc build` lowers `examples/circuit-bn254.lang` (`--plonkish`) and `examples/circuit-goldilocks.lang` (`--air`) to the constraint IR, and the E-4 check passes |
 | `circuit refusals: 18 checked` | the 13 refusal rows of `test/circuit-bad/expect.txt` (`CIRCUIT_ENTRY`, `CIRCUIT_LOWER`, `CIRCUIT_FIELD`, `CIRCUIT_UNCONSTRAINED`; 2 of them are the S7 rows `fhe.lang` and `mpc.lang`) and 5 CLI `USAGE` rows |
 | `plonkish: 6 circuits, 6 witnesses ok` | `build/sattool` prints `ok` for each of the 6 circuits of the `--plonkish` JSON |
@@ -346,11 +385,20 @@ how to replace the sample domain.
 | `mpc grid: 39 cases x 2 fields, 0 mismatches` | for each case of `test/mpc-grid/cases.txt` and each of the 2 fields, `langc eval` and `build/mpctool --eval` on the `--mpc` JSON of `examples/mpc-circuit.lang` give the same result |
 | `s7 bytes: 2 outputs pinned, 0 mismatches` | a second build gives the same bytes, and the SHA-256 hash of each of the 2 JSON outputs is the pinned hash (deterministic printers) |
 | `s7 check rows: 44 checked` | `build/s7checktool` gives each of 44 negative E-5 and E-6 rows (13 FHE and 31 MPC) to `fhe_check` or `mpc_check`, which refuses each |
-| `riscv emit: 44 modules` | all 44 modules emit static RV64IM ELF64 images (`--riscv`) |
+| `riscv emit: 45 modules` | all 45 modules emit static RV64IM ELF64 images (`--riscv`) |
 | `riscv refusals: 7 checked` | `--riscv` refuses S4 and S7 operations (`REFUSE_LOWER`), multi-target and `--runtime` flags (`USAGE`), and unlinks `OUT` on failure |
 | `riscv bytes: 2 outputs pinned, 0 mismatches` | a second build gives the same bytes, and the SHA-256 hashes of `natops.elf` and `algebra.elf` match their pins (deterministic writer) |
 | `riscv bad rows: 71 checked` | `build/rvtool` refuses all 63 byte-patched rows of `test/rvcheck/expect.txt`, 2 non-ELF or short-file inputs (`RV_ELF`), and 6 `USAGE` rows |
 | `riscv check rows: 28 checked` | `build/rvchecktool` gives 28 check rows of the writer (`src/riscv.c`) and passes each |
+| `gov model: 60 checks` | `build/govchecktool` default mode checks `NMOD` v1 loading, pure integer inference, bit-exact repeat and bad-header refusals |
+| `gov emit: 3 modules` | `langc --model ... --scorer ... build PROG --gov OUT` emits 3-line `notary-gov` v1 bundles whose line 2 `notary-plonkish` v1 passes `build/sattool` |
+| `gov repeat: 2 runs bit-exact` | a second Governance build run produces bit-exact output for each of 2 modules |
+| `gov amend: 2 good / 5 bad refused` | `langc amend` commits 2 valid winning amendments in one atomic R4 transaction and rolls back 5 invalid amendments with `GOV_AMEND` |
+| `gov refusals: 20 checked` | `--gov`, `amend`, `--model` and `--scorer` enforce missing-flag, wrong-command, entry-shape and asset refusals |
+| `gov verify: 3 valid (govtool + sattool)` | `build/govtool` verifies 3 generated bundles independently and `build/sattool` cross-checks each extracted line 2 circuit |
+| `gov bytes: 2 outputs pinned, 0 mismatches` | the SHA-256 digests of 2 generated `--gov` bundles match their pins (deterministic output) |
+| `gov bad rows: 32 checked` | `build/govtool` refuses the negative fixtures of `test/govcheck/expect.txt` and runtime bundle mutations across all 7 `GOV_*` codes |
+| `gov check rows: 25 checked` | `build/govchecktool --check-rows` verifies 25 in-process checks of E-8 peak memory, single-copy streaming load and `GovProof` bounds |
 | `gate: 0 failures` | the sum of all failures of `test/gate.sh` |
 | `review regressions: passed` | `test/review.sh` passes |
 | `domain regressions: passed` | `build/fronttool` (the domain declaration rows) passes |
@@ -423,3 +471,15 @@ agree on every result.
   1 MiB stack, 256 MiB segment load cap). O13 limits: the sources of the
   crates `elf` 0.7.4 and `rrs-succinct` 0.2.0 are not on disk, and there
   is no end-to-end SP1 prover run.
+- The Governance target (`--gov OUT` and `amend`) limits are
+  `GOV_MODEL_BYTES_MAX = 3,000,000,000` (`GOV_MODEL_SIZE`),
+  `GOV_MAX_TOKENS = 256`, `GOV_POP_MAX = 32`, `GOV_GENS_MAX = 64`,
+  `GOV_NAME_MAX = 255` (`GOV_LIMIT`), `GA_SRC_MAX = 4096`,
+  `NMOD_LAYER_DIM_CAP = 57,344`, `GA_DIN_MAX = 64`, `GA_H_MAX = 64`,
+  `GOV_SCORER_MAX_BYTES = 4306`, `GOV_PROOF_FLOOR_MAX = 2^34`
+  (`17,179,869,184`), `GOV_PROOF_ROWS_MAX = 65,530` (`GOV_PROOF`) and
+  `GOV_PEAK_MEM_MAX = 4,000,000,000` B (`GOV_MEM`). Model load uses
+  single-copy streaming I/O (`model + <= 64 KiB` live heap), and
+  `nmod_infer` sizes its KV cache to `kv_seq` positions. At
+  `max_tok = 256` and `pop = 32`, the largest admitted model is
+  `2,998,904,832` B, and `2,998,904,833` B refuses with `GOV_MEM`.

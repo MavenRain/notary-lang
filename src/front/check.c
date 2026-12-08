@@ -184,7 +184,23 @@ typedef enum {
   RULE_MPC_SCALE,
   RULE_MPC_MUL,
   RULE_MPC_CORRUPT,
-  RULE_MPC_OPEN
+  RULE_MPC_OPEN,
+  RULE_GOV_MODEL,
+  RULE_GOV_MK_MODEL,
+  RULE_GOV_MK_PROMPT,
+  RULE_GOV_PROMPT_BYTES,
+  RULE_GOV_MK_GENOME,
+  RULE_GOV_GENOME_BYTES,
+  RULE_GOV_SEED_FROM_ROOT,
+  RULE_GOV_INFER,
+  RULE_GOV_SCORE,
+  RULE_GOV_SELECT,
+  RULE_GOV_MUTATE,
+  RULE_GOV_CROSSOVER,
+  RULE_GOV_EVOLVE,
+  RULE_GOV_PROVE,
+  RULE_GOV_VERIFY,
+  RULE_GOV_AMEND
 } Rule;
 
 typedef struct {
@@ -392,6 +408,30 @@ static const Builtin BUILTINS[] = {
   {"mpcMul", 6, RULE_MPC_MUL, OP_MPC_MUL, OP_SHARE, 0, VIS_GUEST},
   {"mpcCorrupt", 3, RULE_MPC_CORRUPT, OP_MPC_CORRUPT, OP_SHARE, 0, VIS_GUEST},
   {"mpcOpen", 4, RULE_MPC_OPEN, OP_MPC_OPEN, OP_SUM, 0, VIS_GUEST},
+  /* S9 U2: Governance types and ops (E-8 / E-9 static bounds). */
+  {"Model", 2, RULE_GOV_MODEL, OP_MODEL, OP_NAT, 0, VIS_GUEST},
+  {"Prompt", 0, RULE_TYPE0, OP_PROMPT, OP_NAT, 0, VIS_GUEST},
+  {"Genome", 0, RULE_TYPE0, OP_GENOME, OP_NAT, 0, VIS_GUEST},
+  {"Fitness", 0, RULE_TYPE0, OP_FITNESS, OP_NAT, 0, VIS_GUEST},
+  {"Seed", 0, RULE_TYPE0, OP_SEED, OP_NAT, 0, VIS_GUEST},
+  {"GovProof", 0, RULE_TYPE0, OP_GOV_PROOF, OP_NAT, 0, VIS_GUEST},
+  {"GovRefusal", 0, RULE_TYPE0, OP_GOV_REFUSAL, OP_NAT, 0, VIS_GUEST},
+  {"mkModel", 3, RULE_GOV_MK_MODEL, OP_MK_MODEL, OP_MODEL, 0, VIS_GUEST},
+  {"mkPrompt", 2, RULE_GOV_MK_PROMPT, OP_MK_PROMPT, OP_PROMPT, 0, VIS_GUEST},
+  {"promptBytes", 2, RULE_GOV_PROMPT_BYTES, OP_PROMPT_BYTES, OP_BYTES, 0, VIS_GUEST},
+  {"mkGenome", 4, RULE_GOV_MK_GENOME, OP_MK_GENOME, OP_GENOME, 0, VIS_GUEST},
+  {"genomeBytes", 2, RULE_GOV_GENOME_BYTES, OP_GENOME_BYTES, OP_BYTES, 0, VIS_GUEST},
+  {"genomeName", 2, RULE_GOV_GENOME_BYTES, OP_GENOME_NAME, OP_BYTES, 0, VIS_GUEST},
+  {"seedFromRoot", 2, RULE_GOV_SEED_FROM_ROOT, OP_SEED_FROM_ROOT, OP_SEED, 0, VIS_GUEST},
+  {"infer", 4, RULE_GOV_INFER, OP_INFER, OP_PROMPT, 0, VIS_GUEST},
+  {"score", 3, RULE_GOV_SCORE, OP_SCORE, OP_FITNESS, 0, VIS_GUEST},
+  {"govSelect", 4, RULE_GOV_SELECT, OP_GOV_SELECT, OP_GENOME, 0, VIS_GUEST},
+  {"govMutate", 5, RULE_GOV_MUTATE, OP_GOV_MUTATE, OP_GENOME, 0, VIS_GUEST},
+  {"govCrossover", 6, RULE_GOV_CROSSOVER, OP_GOV_CROSSOVER, OP_GENOME, 0, VIS_GUEST},
+  {"govEvolve", 9, RULE_GOV_EVOLVE, OP_GOV_EVOLVE, OP_GENOME, 0, VIS_GUEST},
+  {"govProve", 4, RULE_GOV_PROVE, OP_GOV_PROVE, OP_GOV_PROOF, 0, VIS_GUEST},
+  {"govVerify", 5, RULE_GOV_VERIFY, OP_GOV_VERIFY, OP_BOOL, 0, VIS_GUEST},
+  {"govAmend", 7, RULE_GOV_AMEND, OP_AMEND, OP_SUM, 0, VIS_GUEST},
 };
 
 #define BUILTIN_COUNT ((uint32_t)(sizeof BUILTINS / sizeof BUILTINS[0]))
@@ -3358,6 +3398,325 @@ static const Core *rule_mpc_open(Call *k) {
   return core_op(c, OP_MPC_OPEN, 0, 0, args, 4);
 }
 
+/* S9 U2: static E-8 / E-9 checks for governance types and ops.
+   Check order: GOV_MODEL_SIZE first, then GOV_LIMIT, then GOV_MEM. */
+static int check_gov_model(Checker *c, const char *name, const Term *tb, const Term *tt,
+                           const Core **b_out, const Core **t_out,
+                           const Value **bv_out, const Value **tv_out) {
+  const Core *b = check_u64(c, tb);
+  const Value *bv = b == NULL ? NULL : here(c, b);
+  const Core *t;
+  const Value *tv;
+  if (bv == NULL)
+    return 0;
+  if (bv->kind != VAL_NAT || bv->nat == 0u || bv->nat > GOV_MODEL_BYTES_MAX)
+    return FAIL(c, "GOV_MODEL_SIZE", "%s needs a known model size from 1 to %llu bytes", name, (unsigned long long)GOV_MODEL_BYTES_MAX);
+  t = check_u64(c, tt);
+  tv = t == NULL ? NULL : here(c, t);
+  if (tv == NULL)
+    return 0;
+  if (tv->kind != VAL_NAT || tv->nat == 0u || tv->nat > GOV_MAX_TOKENS)
+    return FAIL(c, "GOV_LIMIT", "%s needs a known token bound from 1 to %u", name, GOV_MAX_TOKENS);
+  *b_out = b;
+  *t_out = t;
+  if (bv_out != NULL)
+    *bv_out = bv;
+  if (tv_out != NULL)
+    *tv_out = tv;
+  return 1;
+}
+
+static int check_gov_mem(Checker *c, const char *name, uint64_t b, uint64_t t, uint64_t pop) {
+  uint64_t peak = b + GOV_INFER_FIXED_BYTES + (GOV_CTX_BASE + t) * GOV_INFER_TOKEN_BYTES +
+                  pop * GOV_GENOME_SLOT_BYTES + GOV_SCORER_SCRATCH_BYTES;
+  if (peak > GOV_PEAK_MEM_MAX)
+    return FAIL(c, "GOV_MEM", "%s peak memory %llu exceeds %llu bytes", name, (unsigned long long)peak, (unsigned long long)GOV_PEAK_MEM_MAX);
+  return 1;
+}
+
+static const Core *check_gov_out_len(Checker *c, const char *name, const Term *tn) {
+  const Core *n = check_u64(c, tn);
+  const Value *nv = n == NULL ? NULL : here(c, n);
+  if (nv == NULL)
+    return NULL;
+  if (nv->kind != VAL_NAT || nv->nat > BYTES_MAX)
+    return nul(FAIL(c, "BYTES_RANGE", "%s needs a known length of at most %u bytes", name, BYTES_MAX));
+  return n;
+}
+
+static const Value *gov_model_ty(Checker *c, const Value *bv, const Value *tv) {
+  return tyop(c, OP_MODEL, 2, bv, tv, NULL);
+}
+
+static const Core *rule_gov_model(Call *k) {
+  Checker *c = k->c;
+  const Core *b = NULL;
+  const Core *t = NULL;
+  const Value *bv = NULL;
+  const Value *tv = NULL;
+  if (!check_gov_model(c, k->b->name, k->args[0], k->args[1], &b, &t, &bv, &tv))
+    return NULL;
+  if (!check_gov_mem(c, k->b->name, bv->nat, tv->nat, 0u))
+    return NULL;
+  k->type = val_univ(c->m, 0);
+  return op3(c, OP_MODEL, 0, 2, b, t, NULL);
+}
+
+static const Core *rule_gov_mk_model(Call *k) {
+  Checker *c = k->c;
+  const Core *b = NULL;
+  const Core *t = NULL;
+  const Value *bv = NULL;
+  const Value *tv = NULL;
+  const Core *d;
+  if (!check_gov_model(c, k->b->name, k->args[0], k->args[1], &b, &t, &bv, &tv))
+    return NULL;
+  if (!check_gov_mem(c, k->b->name, bv->nat, tv->nat, 0u))
+    return NULL;
+  d = check(c, k->args[2], tyop(c, OP_BYTES, 1, val_nat(c->m, 32u), NULL, NULL));
+  if (d == NULL)
+    return NULL;
+  k->type = gov_model_ty(c, bv, tv);
+  return op3(c, OP_MK_MODEL, 0, 3, b, t, d);
+}
+
+static const Core *rule_gov_mk_prompt(Call *k) {
+  Checker *c = k->c;
+  const Core *n = bytes_len_ok(c, check_u64(c, k->args[0]));
+  const Value *bt = bytes_of_len(c, n);
+  const Core *x = bt == NULL ? NULL : check(c, k->args[1], bt);
+  if (x == NULL)
+    return NULL;
+  k->type = tyop(c, OP_PROMPT, 0, NULL, NULL, NULL);
+  return op3(c, OP_MK_PROMPT, 0, 2, n, x, NULL);
+}
+
+static const Core *rule_gov_prompt_bytes(Call *k) {
+  Checker *c = k->c;
+  const Core *n = check_gov_out_len(c, k->b->name, k->args[0]);
+  const Core *p = n == NULL ? NULL : check(c, k->args[1], tyop(c, OP_PROMPT, 0, NULL, NULL, NULL));
+  if (p == NULL)
+    return NULL;
+  k->type = bytes_of_len(c, n);
+  return op3(c, OP_PROMPT_BYTES, 0, 2, n, p, NULL);
+}
+
+static const Core *rule_gov_mk_genome(Call *k) {
+  Checker *c = k->c;
+  const Core *args[4];
+  const Value *kv;
+  const Value *bt;
+  args[0] = bytes_len_ok(c, check_u64(c, k->args[0]));
+  args[1] = args[0] == NULL ? NULL : check_u64(c, k->args[1]);
+  kv = args[1] == NULL ? NULL : here(c, args[1]);
+  if (kv == NULL)
+    return NULL;
+  if (kv->kind != VAL_NAT || kv->nat == 0u || kv->nat > GOV_NAME_MAX)
+    return nul(FAIL(c, "GOV_LIMIT", "%s needs a known name length from 1 to %u", k->b->name, GOV_NAME_MAX));
+  bt = bytes_of_len(c, args[0]);
+  args[2] = bt == NULL ? NULL : check(c, k->args[2], bt);
+  args[3] = args[2] == NULL ? NULL : check(c, k->args[3], tyop(c, OP_BYTES, 1, kv, NULL, NULL));
+  if (args[3] == NULL)
+    return NULL;
+  k->type = tyop(c, OP_GENOME, 0, NULL, NULL, NULL);
+  return core_op(c, OP_MK_GENOME, 0, 0, args, 4);
+}
+
+static const Core *rule_gov_genome_bytes(Call *k) {
+  Checker *c = k->c;
+  const Core *n = check_gov_out_len(c, k->b->name, k->args[0]);
+  const Core *g = n == NULL ? NULL : check(c, k->args[1], tyop(c, OP_GENOME, 0, NULL, NULL, NULL));
+  if (g == NULL)
+    return NULL;
+  k->type = bytes_of_len(c, n);
+  return op3(c, k->b->op, 0, 2, n, g, NULL);
+}
+
+static const Core *rule_gov_seed_from_root(Call *k) {
+  Checker *c = k->c;
+  const Core *h = check_hash_id(c, k->args[0]);
+  const Value *rt = hash_indexed(c, OP_ROOT, h);
+  const Core *r = rt == NULL ? NULL : check(c, k->args[1], rt);
+  if (r == NULL)
+    return NULL;
+  k->type = tyop(c, OP_SEED, 0, NULL, NULL, NULL);
+  return op3(c, OP_SEED_FROM_ROOT, 0, 2, h, r, NULL);
+}
+
+static const Core *rule_gov_infer(Call *k) {
+  Checker *c = k->c;
+  const Core *args[4];
+  const Value *bv = NULL;
+  const Value *tv = NULL;
+  if (!check_gov_model(c, k->b->name, k->args[0], k->args[1], &args[0], &args[1], &bv, &tv))
+    return NULL;
+  if (!check_gov_mem(c, k->b->name, bv->nat, tv->nat, 0u))
+    return NULL;
+  args[2] = check(c, k->args[2], gov_model_ty(c, bv, tv));
+  args[3] = args[2] == NULL ? NULL : check(c, k->args[3], tyop(c, OP_PROMPT, 0, NULL, NULL, NULL));
+  if (args[3] == NULL)
+    return NULL;
+  k->type = tyop(c, OP_PROMPT, 0, NULL, NULL, NULL);
+  return core_op(c, OP_INFER, 0, 0, args, 4);
+}
+
+static const Core *rule_gov_score(Call *k) {
+  Checker *c = k->c;
+  const Core *n = bytes_len_ok(c, check_u64(c, k->args[0]));
+  const Value *bt = bytes_of_len(c, n);
+  const Core *sc = bt == NULL ? NULL : check(c, k->args[1], bt);
+  const Core *g = sc == NULL ? NULL : check(c, k->args[2], tyop(c, OP_GENOME, 0, NULL, NULL, NULL));
+  if (g == NULL)
+    return NULL;
+  k->type = tyop(c, OP_FITNESS, 0, NULL, NULL, NULL);
+  return op3(c, OP_SCORE, 0, 3, n, sc, g);
+}
+
+static const Core *rule_gov_select(Call *k) {
+  Checker *c = k->c;
+  const Core *args[4];
+  const Value *bt;
+  const Value *gt = tyop(c, OP_GENOME, 0, NULL, NULL, NULL);
+  args[0] = bytes_len_ok(c, check_u64(c, k->args[0]));
+  bt = bytes_of_len(c, args[0]);
+  args[1] = bt == NULL ? NULL : check(c, k->args[1], bt);
+  args[2] = args[1] == NULL ? NULL : check(c, k->args[2], gt);
+  args[3] = args[2] == NULL ? NULL : check(c, k->args[3], gt);
+  if (args[3] == NULL)
+    return NULL;
+  k->type = gt;
+  return core_op(c, OP_GOV_SELECT, 0, 0, args, 4);
+}
+
+static const Core *rule_gov_mutate(Call *k) {
+  Checker *c = k->c;
+  const Core *args[5];
+  const Value *bv = NULL;
+  const Value *tv = NULL;
+  const Value *gt = tyop(c, OP_GENOME, 0, NULL, NULL, NULL);
+  if (!check_gov_model(c, k->b->name, k->args[0], k->args[1], &args[0], &args[1], &bv, &tv))
+    return NULL;
+  if (!check_gov_mem(c, k->b->name, bv->nat, tv->nat, 0u))
+    return NULL;
+  args[2] = check(c, k->args[2], gov_model_ty(c, bv, tv));
+  args[3] = args[2] == NULL ? NULL : check(c, k->args[3], tyop(c, OP_SEED, 0, NULL, NULL, NULL));
+  args[4] = args[3] == NULL ? NULL : check(c, k->args[4], gt);
+  if (args[4] == NULL)
+    return NULL;
+  k->type = gt;
+  return core_op(c, OP_GOV_MUTATE, 0, 0, args, 5);
+}
+
+static const Core *rule_gov_crossover(Call *k) {
+  Checker *c = k->c;
+  const Core *args[6];
+  const Value *bv = NULL;
+  const Value *tv = NULL;
+  const Value *gt = tyop(c, OP_GENOME, 0, NULL, NULL, NULL);
+  if (!check_gov_model(c, k->b->name, k->args[0], k->args[1], &args[0], &args[1], &bv, &tv))
+    return NULL;
+  if (!check_gov_mem(c, k->b->name, bv->nat, tv->nat, 0u))
+    return NULL;
+  args[2] = check(c, k->args[2], gov_model_ty(c, bv, tv));
+  args[3] = args[2] == NULL ? NULL : check(c, k->args[3], tyop(c, OP_SEED, 0, NULL, NULL, NULL));
+  args[4] = args[3] == NULL ? NULL : check(c, k->args[4], gt);
+  args[5] = args[4] == NULL ? NULL : check(c, k->args[5], gt);
+  if (args[5] == NULL)
+    return NULL;
+  k->type = gt;
+  return core_op(c, OP_GOV_CROSSOVER, 0, 0, args, 6);
+}
+
+static const Core *rule_gov_evolve(Call *k) {
+  Checker *c = k->c;
+  const Core *args[9];
+  const Value *bv = NULL;
+  const Value *tv = NULL;
+  const Value *popv;
+  const Value *gensv;
+  const Value *bt;
+  const Value *gt = tyop(c, OP_GENOME, 0, NULL, NULL, NULL);
+  if (!check_gov_model(c, k->b->name, k->args[0], k->args[1], &args[0], &args[1], &bv, &tv))
+    return NULL;
+  args[2] = bytes_len_ok(c, check_u64(c, k->args[2]));
+  if (args[2] == NULL)
+    return NULL;
+  args[3] = check_u64(c, k->args[3]);
+  popv = args[3] == NULL ? NULL : here(c, args[3]);
+  if (popv == NULL)
+    return NULL;
+  if (popv->kind != VAL_NAT || popv->nat == 0u || popv->nat > GOV_POP_MAX)
+    return nul(FAIL(c, "GOV_LIMIT", "%s needs a known population from 1 to %u", k->b->name, GOV_POP_MAX));
+  args[4] = check_u64(c, k->args[4]);
+  gensv = args[4] == NULL ? NULL : here(c, args[4]);
+  if (gensv == NULL)
+    return NULL;
+  if (gensv->kind != VAL_NAT || gensv->nat == 0u || gensv->nat > GOV_GENS_MAX)
+    return nul(FAIL(c, "GOV_LIMIT", "%s needs a known generation count from 1 to %u", k->b->name, GOV_GENS_MAX));
+  if (!check_gov_mem(c, k->b->name, bv->nat, tv->nat, popv->nat))
+    return NULL;
+  args[5] = check(c, k->args[5], gov_model_ty(c, bv, tv));
+  bt = args[5] == NULL ? NULL : bytes_of_len(c, args[2]);
+  args[6] = bt == NULL ? NULL : check(c, k->args[6], bt);
+  args[7] = args[6] == NULL ? NULL : check(c, k->args[7], tyop(c, OP_SEED, 0, NULL, NULL, NULL));
+  args[8] = args[7] == NULL ? NULL : check(c, k->args[8], gt);
+  if (args[8] == NULL)
+    return NULL;
+  k->type = gt;
+  return core_op(c, OP_GOV_EVOLVE, 0, 0, args, 9);
+}
+
+static const Core *rule_gov_prove(Call *k) {
+  Checker *c = k->c;
+  const Core *args[4];
+  const Value *bt;
+  args[0] = bytes_len_ok(c, check_u64(c, k->args[0]));
+  bt = bytes_of_len(c, args[0]);
+  args[1] = bt == NULL ? NULL : check(c, k->args[1], bt);
+  args[2] = args[1] == NULL ? NULL : check(c, k->args[2], tyop(c, OP_GENOME, 0, NULL, NULL, NULL));
+  args[3] = args[2] == NULL ? NULL : check_u64(c, k->args[3]);
+  if (args[3] == NULL)
+    return NULL;
+  k->type = tyop(c, OP_GOV_PROOF, 0, NULL, NULL, NULL);
+  return core_op(c, OP_GOV_PROVE, 0, 0, args, 4);
+}
+
+static const Core *rule_gov_verify(Call *k) {
+  Checker *c = k->c;
+  const Core *args[5];
+  const Value *bt;
+  args[0] = bytes_len_ok(c, check_u64(c, k->args[0]));
+  bt = bytes_of_len(c, args[0]);
+  args[1] = bt == NULL ? NULL : check(c, k->args[1], bt);
+  args[2] = args[1] == NULL ? NULL : check(c, k->args[2], tyop(c, OP_GENOME, 0, NULL, NULL, NULL));
+  args[3] = args[2] == NULL ? NULL : check_u64(c, k->args[3]);
+  args[4] = args[3] == NULL ? NULL : check(c, k->args[4], tyop(c, OP_GOV_PROOF, 0, NULL, NULL, NULL));
+  if (args[4] == NULL)
+    return NULL;
+  k->type = tyop(c, OP_BOOL, 0, NULL, NULL, NULL);
+  return core_op(c, OP_GOV_VERIFY, 0, 0, args, 5);
+}
+
+static const Core *rule_gov_amend(Call *k) {
+  Checker *c = k->c;
+  const Core *args[7];
+  const Value *bt;
+  const Value *rt;
+  args[0] = check_hash_id(c, k->args[0]);
+  args[1] = args[0] == NULL ? NULL : bytes_len_ok(c, check_u64(c, k->args[1]));
+  bt = bytes_of_len(c, args[1]);
+  args[2] = bt == NULL ? NULL : check(c, k->args[2], bt);
+  rt = args[2] == NULL ? NULL : hash_indexed(c, OP_ROOT, args[0]);
+  args[3] = rt == NULL ? NULL : check(c, k->args[3], rt);
+  args[4] = args[3] == NULL ? NULL : check(c, k->args[4], tyop(c, OP_GENOME, 0, NULL, NULL, NULL));
+  args[5] = args[4] == NULL ? NULL : check_u64(c, k->args[5]);
+  args[6] = args[5] == NULL ? NULL : check(c, k->args[6], tyop(c, OP_GOV_PROOF, 0, NULL, NULL, NULL));
+  if (args[6] == NULL)
+    return NULL;
+  k->type = tyop(c, OP_SUM, 2, tyop(c, OP_GOV_REFUSAL, 0, NULL, NULL, NULL), rt, NULL);
+  return core_op(c, OP_AMEND, 0, 0, args, 7);
+}
+
 static int guest(const Checker *c);
 static int kit_refused(Checker *c, const char *what);
 
@@ -3913,6 +4272,38 @@ static const Core *rule(Call *k) {
     return rule_mpc_corrupt(k);
   case RULE_MPC_OPEN:
     return rule_mpc_open(k);
+  case RULE_GOV_MODEL:
+    return rule_gov_model(k);
+  case RULE_GOV_MK_MODEL:
+    return rule_gov_mk_model(k);
+  case RULE_GOV_MK_PROMPT:
+    return rule_gov_mk_prompt(k);
+  case RULE_GOV_PROMPT_BYTES:
+    return rule_gov_prompt_bytes(k);
+  case RULE_GOV_MK_GENOME:
+    return rule_gov_mk_genome(k);
+  case RULE_GOV_GENOME_BYTES:
+    return rule_gov_genome_bytes(k);
+  case RULE_GOV_SEED_FROM_ROOT:
+    return rule_gov_seed_from_root(k);
+  case RULE_GOV_INFER:
+    return rule_gov_infer(k);
+  case RULE_GOV_SCORE:
+    return rule_gov_score(k);
+  case RULE_GOV_SELECT:
+    return rule_gov_select(k);
+  case RULE_GOV_MUTATE:
+    return rule_gov_mutate(k);
+  case RULE_GOV_CROSSOVER:
+    return rule_gov_crossover(k);
+  case RULE_GOV_EVOLVE:
+    return rule_gov_evolve(k);
+  case RULE_GOV_PROVE:
+    return rule_gov_prove(k);
+  case RULE_GOV_VERIFY:
+    return rule_gov_verify(k);
+  case RULE_GOV_AMEND:
+    return rule_gov_amend(k);
   }
   return NULL;
 }

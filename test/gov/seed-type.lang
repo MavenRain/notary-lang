@@ -1,0 +1,3 @@
+-- S9 U3 gov amend seed: type T and 1 dependent of T.
+def T : Type 0 := U64
+def useT : T -> U64 := fun (x : T) => x

@@ -1,0 +1,76 @@
+-- S9 U2 guest governance: deterministic Model, Prompt, Genome, Fitness, Seed, GovProof, GovRefusal.
+
+def mHash : Bytes 32 := 0x0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20
+def mSmall : Model 6924 8 := mkModel 6924 8 mHash
+def mSmall4 : Model 6924 4 := mkModel 6924 4 mHash
+def mMaxTok : Model 6924 256 := mkModel 6924 256 mHash
+
+-- Prompts and byte extraction (exact, padded, truncated).
+def pIn : Prompt := mkPrompt 4 0x61626364
+def pOut : Prompt := infer 6924 8 mSmall pIn
+def pOutBytes : Bytes 8 := promptBytes 8 pOut
+def pRoundTrip : Bool := bytesEq 4 (promptBytes 4 pIn) 0x61626364
+def pPadBytes : Bytes 6 := promptBytes 6 pIn
+def pTruncBytes : Bytes 2 := promptBytes 2 pIn
+
+-- Genomes and byte/name extraction.
+def gA : Genome := mkGenome 4 3 0x61626364 0x666f6f
+def gB : Genome := mkGenome 4 3 0x7778797a 0x626172
+def gC : Genome := mkGenome 4 3 0x61626364 0x626172
+def gMaxName : Genome := mkGenome 4 255 0x61626364 (bytesZero 255)
+def gSrcOk : Bool := bytesEq 4 (genomeBytes 4 gA) 0x61626364
+def gNameOk : Bool := bytesEq 3 (genomeName 3 gA) 0x666f6f
+def gNamePad : Bytes 5 := genomeName 5 gA
+
+-- Root-derived seed and scoring.
+def scBytes : Bytes 4 := 0x10203040
+def root0 : Root Sha256 := logRoot Sha256 (logEmpty Sha256)
+def seed0 : Seed := seedFromRoot Sha256 root0
+def fitA : Fitness := score 4 scBytes gA
+def fitB : Fitness := score 4 scBytes gB
+
+-- Selection: higher score wins; ties pick first parent (lowest index).
+def gTie : Genome := mkGenome 4 3 0x000093f7 0x746965
+def selTie : Bool := bytesEq 3 (genomeName 3 (govSelect 4 scBytes gA gA)) 0x666f6f
+def selTiePair : Bool := bytesEq 3 (genomeName 3 (govSelect 4 scBytes gA gTie)) 0x666f6f
+def selAB : Genome := govSelect 4 scBytes gA gB
+def selBA : Genome := govSelect 4 scBytes gB gA
+def selSameWinner : Bool := bytesEq 3 (genomeName 3 selAB) (genomeName 3 selBA)
+
+-- Mutate, crossover, and evolve.
+def gMut : Genome := govMutate 6924 8 mSmall seed0 gA
+def gMutNameOk : Bool := bytesEq 3 (genomeName 3 gMut) 0x666f6f
+def gMutDet : Bool := bytesEq 8 (genomeBytes 8 gMut) (genomeBytes 8 (govMutate 6924 8 mSmall seed0 gA))
+def gCross : Genome := govCrossover 6924 8 mSmall seed0 gA gB
+def gCrossNameOk : Bool := bytesEq 3 (genomeName 3 gCross) 0x666f6f
+def gEv : Genome := govEvolve 6924 8 4 4 2 mSmall scBytes seed0 gA
+def gEvNameOk : Bool := bytesEq 3 (genomeName 3 gEv) 0x666f6f
+def gEvDet : Bool := bytesEq 8 (genomeBytes 8 gEv) (genomeBytes 8 (govEvolve 6924 8 4 4 2 mSmall scBytes seed0 gA))
+def gMaxGens : Genome := govEvolve 6924 4 4 1 64 mSmall4 scBytes seed0 gA
+
+-- Proof, verification, and typed amendment result.
+def pfPass : GovProof := govProve 4 scBytes gEv 0
+def verPass : Bool := govVerify 4 scBytes gEv 0 pfPass
+def verWrongGenome : Bool := govVerify 4 scBytes gB 0 pfPass
+def pfFloorFail : GovProof := govProve 4 scBytes gEv 65536
+def verFloorFail : Bool := govVerify 4 scBytes gEv 65536 pfFloorFail
+
+def amendOk : Sum GovRefusal (Root Sha256) := govAmend Sha256 4 scBytes root0 gEv 0 pfPass
+def amendOkTag : Bool :=
+  either (fun (_ : GovRefusal) => false) (fun (r : Root Sha256) => rootEq Sha256 r root0) amendOk
+def amendBadProof : Sum GovRefusal (Root Sha256) := govAmend Sha256 4 scBytes root0 gB 0 pfPass
+def amendBadFloor : Sum GovRefusal (Root Sha256) := govAmend Sha256 4 scBytes root0 gEv 65536 pfFloorFail
+
+-- Positive sides of all three E-8 GOV_MEM boundaries at b = 3,000,000,000.
+def mMemInferOk : Model 3000000000 253 := mkModel 3000000000 253 mHash
+def pMemInferOk : Prompt := infer 3000000000 253 mMemInferOk pIn
+def mMemEvPop32Ok : Model 3000000000 251 := mkModel 3000000000 251 mHash
+def gMemEvPop32Ok : Genome := govEvolve 3000000000 251 4 32 1 mMemEvPop32Ok scBytes seed0 gA
+def mMemEvPop21Ok : Model 3000000000 252 := mkModel 3000000000 252 mHash
+def gMemEvPop21Ok : Genome := govEvolve 3000000000 252 4 21 1 mMemEvPop21Ok scBytes seed0 gA
+
+-- Path refl laws.
+def govInferDetLaw : Path (Bytes 8) (promptBytes 8 (infer 6924 8 mSmall pIn)) pOutBytes := refl
+def govVerifyLaw : Path Bool verPass true := refl
+def govAmendOkLaw : Path Bool amendOkTag true := refl
+def govAmendBadProofLaw : Path (Sum GovRefusal (Root Sha256)) amendBadProof amendBadProof := refl

@@ -1,0 +1,2 @@
+-- GOV_LIMIT (S9 U2): token bound 257 exceeds maximum 256.
+def bad : Type 0 := Model 1024 257

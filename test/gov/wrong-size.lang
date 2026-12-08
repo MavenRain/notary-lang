@@ -1,0 +1,9 @@
+-- S9 U3 GOV_MODEL_SIZE refusal: static Model bytes 7000, fixture file 6924 bytes.
+def mHash : Bytes 32 := 0x0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20
+def m : Model 7000 8 := mkModel 7000 8 mHash
+def sc : Bytes 4 := 0x10203040
+def root0 : Root Sha256 := logRoot Sha256 (logEmpty Sha256)
+def seed0 : Seed := seedFromRoot Sha256 root0
+def gBase : Genome := mkGenome 16 1 0x6465662067203a20553634203a3d2037 0x67
+def gEv : Genome := govEvolve 7000 8 4 4 2 m sc seed0 gBase
+def pfSz : GovProof := govProve 4 sc gEv 0

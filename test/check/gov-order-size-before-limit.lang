@@ -1,0 +1,2 @@
+-- GOV_MODEL_SIZE (S9 U2): checked before GOV_LIMIT when both fail.
+def bad : Type 0 := Model 3000000001 257

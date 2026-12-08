@@ -1,0 +1,3 @@
+-- S9 U3 gov amend seed: g and 1 dependent of g.
+def g : U64 := 1
+def dep : U64 := g

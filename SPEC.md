@@ -122,7 +122,7 @@ rulings. The slice of each group fixes its exact list.
 | `Stmt`, `Witness`, `Proof` | ZK: a statement, its witness and a proof (section 1) | Core in C with check and eval (Q-S4-6). A `Proof` is a 32-byte Poseidon2 digest over domain tag `notary.zk.proof.v1\0` and canonical quoted tree bytes of `P`, `W`, `Rel` and `pub`; it does not depend on the witness value. PLONKish (Halo2, KZG on BN254) and AIR (STARK, Goldilocks) from one constraint IR (Q-S1-6): slice S6. |
 | `Pk`, `Sk`, `Bk`, `Ct` | FHE: the public key, the secret key, the bootstrap key and a ciphertext (section 1) | TFHE. One ciphertext holds one bit. No level index (Q-S1-8). Core in C with check and eval (S7, Q-S7-1). The parameter set is `tfhe-128-bin-v1`: at most one gate between two bootstraps (E-5). The evaluator is a plain model: a ciphertext is a key number and one bit. Each operation is total: `fheDecrypt` with any `Sk` gives a `Bool`, and with the matching key it gives the exact bit. |
 | `Share p n`, `MacKey p n`, `Triple p n`, `Abort` | MPC: a share among n parties, the MAC key, a Beaver triple and the abort result (section 1) | Dishonest-majority SPDZ with MACs. `Abort` has no party field (Q-S1-9), and `abort : Abort` is its one value. Core in C with check and eval (S7, Q-S7-2). `p : FieldId` is `BN254` or `Goldilocks`, and `n : U64` is the party count. The checker refuses a party count that is not a known number from 2 to 8 (`MPC_PARTIES`). |
-| `Model`, `Prompt`, `Genome`, `Fitness`, `Seed`, `GovProof` | Governance: the LLM, its input, a candidate amendment (reading), its score, the PRNG seed and the proof of governance (section 1) | The `Model` type carries the file size, at most 3,000,000,000 bytes (Q-S1-11). `GovProof` proves the inference of a small distilled scorer only (Q-S1-12). Host form: not ruled (slice S9). |
+| `Model`, `Prompt`, `Genome`, `Fitness`, `Seed`, `GovProof` | Governance: the LLM, its input, a candidate amendment (reading), its score, the PRNG seed and the proof of governance (section 1) | The `Model` type carries the file size, at most 3,000,000,000 bytes (Q-S1-11). `GovProof` proves the inference of a small distilled scorer only (Q-S1-12). Host form: core types in C (`VIS_GUEST`) with the indexed form `Model bytes max_tok`; S9 adds `GovRefusal` (Q-S9-2; section 7). |
 
 ## 6. Core operations
 
@@ -137,7 +137,7 @@ ruled" until the slice of its group.
 | `mkStmt`, `stmtPub`, `mkWitness`, `witnessVal`, `zkProve`, `zkVerify`, `proofBytes`, `proofFromBytes`, `proofEq` | core in C (S4, Q-S4-6); circuit targets slice S6 | ZK. `zkProve` takes `r : Rel (stmtPub P s) (witnessVal W w)`, so each well-typed input has a witness that satisfies the relation (E-4; section 1). `zkVerify` gives `true` only for a proof matching the domain-tagged Poseidon2 digest of canonical `P`, `W`, `Rel` and `pub`. |
 | `fheSk`, `fhePk`, `fheBk`, `fheEncrypt`, `fheDecrypt`, `fheNot`, `fheAnd`, `fheOr`, `fheXor`, `fheMux` | core in C (S7, Q-S7-1); FHE op graph target slice S7 | The TFHE gates. `fheAnd`, `fheOr`, `fheXor` and `fheMux` take the `Bk`, and a bootstrap follows each of these gates (Q-S1-8, E-5; section 1). `fheNot` adds no noise and has no bootstrap. |
 | `abort`, `mpcMacKey`, `mpcTriple`, `mpcShare`, `mpcAdd`, `mpcSub`, `mpcScale`, `mpcMul`, `mpcOpen`, `mpcCorrupt` | core in C (S7, Q-S7-2); MPC circuit target slice S7 | SPDZ. `mpcMacKey` and `mpcTriple` are the dealer constructors of the offline phase; they are in `langc` for eval and the test grid only (O17). `mpcMul` uses one `Triple`. `mpcOpen` gives `Sum Abort (F p)`: it checks the MAC `sum(m_i) == alpha * sum(x_i)` over `F p` and gives `inl abort` on a bad MAC (Q-S1-9, E-6; section 1). `mpcCorrupt` makes a share with a bad MAC for the negative E-6 tests. |
-| `infer`, select, crossover, mutate, `amend`, prove and verify a `GovProof` | not ruled (slice S9) | Governance. `infer` is deterministic and greedy, with a fixed token bound. An amendment is a codebase transaction (section 1; `docs/PLAN.md` section 6). |
+| `infer`, select, crossover, mutate, `amend`, prove and verify a `GovProof` | core in C (S9, Q-S9-2 to Q-S9-4); the 16 surface names (with `govAmend` for `amend`) and the Governance bundle are in section 7 | Governance. `infer` is deterministic and greedy, with a fixed token bound. An amendment is a codebase transaction (section 1; `docs/PLAN.md` section 6). |
 | `natAdd`, `natMul` | `(a b : Nat) -> AddFits Nat a b -> Nat`, `(a b : Nat) -> MulFits Nat a b -> Nat` (kit-only) | Kit-only `Nat` addition and multiplication require evidence that the result fits in a u64. |
 | `addFits`, `mulFits` | `[T] -> (a b : T) -> Option (AddFits T a b)` / `Option (MulFits T a b)` | Polymorphic over `U32` and `U64` (and kit-only `Nat`); produce the evidence when the result fits and `none` on overflow. |
 | `natSub`, `natEq`, `natLe` | `Nat -> Nat -> Nat`, `Nat -> Nat -> Flag`, `Nat -> Nat -> Flag` (kit-only) | Kit-only subtraction saturates at zero. Equality and order return a `Flag`. |
@@ -359,6 +359,112 @@ code: `RV_ELF`, `RV_OPCODE`, `RV_ECALL`, `RV_MEM`, `RV_FUEL`,
 `build/rvchecktool` (`test/rvchecktool.c`, with `src/riscv.c`) gives 28
 check rows of the writer.
 
+The Governance target (S9, O11, O12, O15, O19, Q-S9-1 to Q-S9-4): the
+Governance types are core types in C (`VIS_GUEST`): `Model bytes
+max_tok`, `Prompt`, `Genome`, `Fitness`, `Seed`, `GovProof` and
+`GovRefusal`. The 16 surface operations are `mkModel`, `mkPrompt`,
+`promptBytes`, `mkGenome`, `genomeBytes`, `genomeName`, `seedFromRoot`,
+`infer`, `score`, `govSelect`, `govCrossover`, `govMutate`, `govEvolve`,
+`govProve`, `govVerify` and `govAmend`. The surface name is `govAmend`
+because `kernel/dao.lang` defines `amend`. In the evaluator, `govAmend`
+gives a `Sum` value: the left side is a refusal (a bad proof, or a
+score below the floor) and the right side is the new root. IR lowering
+refuses each of the 30 governance operations of the host
+(`REFUSE_LOWER`), so the run targets and the S6, S7 and S8 targets do
+not get them.
+
+The checker applies the static limits E-8 and E-9 before `langc` reads
+a model file:
+
+| Limit | Range | Code |
+|---|---|---|
+| model bytes (`GOV_MODEL_BYTES_MAX`) | 1 to 3,000,000,000 | `GOV_MODEL_SIZE` |
+| `max_tok` (`GOV_MAX_TOKENS`) | 1 to 256 | `GOV_LIMIT` |
+| population (`GOV_POP_MAX`) | 1 to 32 | `GOV_LIMIT` |
+| generations (`GOV_GENS_MAX`) | 1 to 64 | `GOV_LIMIT` |
+| name bytes (`GOV_NAME_MAX`) | 1 to 255 | `GOV_LIMIT` |
+| peak memory (`GOV_PEAK_MEM_MAX`) | at most 4,000,000,000 bytes | `GOV_MEM` |
+
+A candidate source has at most 4096 bytes (`GA_SRC_MAX`). The peak
+memory is the closed form `model + 1,048,576 + (4097 + max_tok) *
+229,376 + pop * 16,384 + 1,048,576` bytes. With `max_tok = 256` and
+`pop = 32`, the largest model that passes has 2,998,904,832 bytes (peak
+4,000,000,000). A model of 2,998,904,833 bytes gets `GOV_MEM`.
+
+The run time obeys the closed form. `nmod_load_file` reads the model in
+chunks of at most 65,536 bytes (`NMOD_IO_CHUNK_BYTES`) into one buffer
+and feeds a streaming SHA-256, so the live heap at load is the model
+plus at most 64 KiB. No second copy of the file exists. `nmod_infer`
+gives the key cache, the value cache and the weight row `kv_seq = n_in
++ out_n` positions, and `kv_seq` is at most `4096 + max_tok`. The
+inference scratch, the 64 MiB validity arena and the 128 MiB proof
+arena have disjoint lifetimes. No run needs more than 4 GB.
+
+`NMOD` v1 (`src/gov/model.{h,c}`) is the model file format. It has a
+44-byte little-endian header (`"NMOD"`, version 1), `int8` weights, and
+`int32` biases and scales. The header limits are `dim <= 4096`,
+`hidden_dim <= 16384`, `n_layers <= 64`, `n_heads <= 64`, `dim %
+n_heads == 0`, `vocab_size == 256`, `seq_len` 2 to 4353, `quant_shift
+<= 31`, `n_layers * dim <= 57,344`, each layer scale 1 to 65536, and an
+expected size that is equal to the file size. A bad model file gets
+`GOV_MODEL_FMT`. The forward pass is integer C99 only: no `float`, no
+`double`, no libm and no `__int128`. `infer` is greedy: it takes the
+argmax, the lowest token id wins a tie, and `max_tok` is static. The
+fixture `test/gov/fixture.nmod` has 6,924 bytes. The repository has no
+3 GB model.
+
+`SCORER` v1 (`src/gov/ga.{h,c}`) is the distilled scorer of O12. It has
+a 16-byte header (`"NSCR"`, version 1, `D_in` 1 to 64, `H` 1 to 64) and
+an exact size of `16 + H * D_in + 3 * H + 2` bytes, at most 4306. It is
+a 2-layer integer ReLU network on `D_in` bag-of-bytes features, each 0
+to 127. A bad scorer file gets `GOV_SCORER`. The fixture
+`test/gov/fixture.scorer` has 62 bytes.
+
+The genetic algorithm is deterministic. `seedFromRoot` gives a `Seed`
+from a `Root h`, and the seed drives a SHA-256 counter DRBG. The model
+guides `govMutate` and `govCrossover`. Selection is an elitist argmax
+on the valid candidates, and the lowest index wins a tie. The run keeps
+a SHA-256 trace of each generation.
+
+The `GovProof` (Q-S9-1, O19) is one BN254 `notary-plonkish` v1 circuit
+(`src/gov/proof.{h,c}`): 3 advice columns, 13 fixed columns, 9 gates
+and 3 lookups of 12 bits. It proves the scorer evaluation of each of
+the `pop` candidates, the argmax selection with the lowest-index
+tie-break, and the commit gate (`winner_score >= floor` and `r4_ok ==
+1`). The floor is at most 2^34 = 17,179,869,184. The row count is
+exactly `pop * (H * (D_in + 4) + 10) + 5`. It must be at most 65,530
+(`GOV_PROOF_ROWS_MAX`: 65,536 minus 6 blinding rows, `k <= 16`). The
+public count is `pop * D_in + pop + 4`. The measured points:
+
+| `D_in` | `H` | `pop` | Rows | Result |
+|---|---|---|---|---|
+| 8 | 4 | 4 | 237 | the fixture; `k = 13` |
+| 64 | 29 | 32 | 63,429 | the largest `H` that passes at this `D_in` and `pop`; `k = 16` |
+| 64 | 30 | 32 | 65,605 | `GOV_PROOF`, before an allocation |
+
+`cir_check`, `build/sattool` and `build/govtool` each accept the proof
+circuit.
+
+`langc --model PATH --scorer PATH build PROG --gov OUT` is the 10th
+build target. It writes a 3-line `notary-gov` v1 JSON bundle, and line
+2 holds the `notary-plonkish` v1 proof circuit. `langc` writes a
+temporary file and renames it to `OUT`, and a failed build removes the
+temporary file. `langc [--db PATH] --model PATH --scorer PATH amend
+PROG` does steps 1 to 3 of the amendment before it opens the database.
+Step 4 is one R4 transaction: `store_add` and `add_recheck` commit the
+winner, or the transaction rolls back and `langc` prints a JSON fault
+line and `GOV_AMEND`. `--model` and `--scorer` are necessary for `build
+--gov` and for `amend`, and `langc` refuses them on other commands
+(`USAGE`).
+
+The codes are `GOV_MODEL_SIZE`, `GOV_MODEL_FMT`, `GOV_LIMIT`,
+`GOV_MEM`, `GOV_SCORER`, `GOV_PROOF`, `GOV_AMEND`, `REFUSE_LOWER`,
+`USAGE` (exit 2) and `IO` (exit 2). `build/govtool` (`test/govtool.c`)
+is an independent verifier of a bundle: it links only `sha256.c`,
+`fr.c`, `field.c` and `front/base.c`. `build/govchecktool`
+(`test/govchecktool.c`) gives 60 checks, and 25 check rows with
+`--check-rows`.
+
 The targets of `docs/PLAN.md` section 7, with the slice of each:
 
 | Target | Form | Slice |
@@ -370,6 +476,7 @@ The targets of `docs/PLAN.md` section 7, with the slice of each:
 | FHE op graph | a DAG of TFHE operations with explicit `boot` nodes (`notary-fhe` v1 JSON) | S7 |
 | MPC circuit | an arithmetic SPDZ circuit over `F p` with a Bristol Fashion section for the boolean sub-parts (`notary-mpc` v1 JSON, O18) | S7 |
 | RISC-V zkVM ELF | a static RV64IM ELF64 for SP1 `v6.3.1` (`--riscv`, O13, Q-S1-13) | S8 |
+| Governance bundle | a 3-line `notary-gov` v1 JSON with one `notary-plonkish` v1 `GovProof` circuit (`--gov`, O12, O19) | S9 |
 
 An instance is a top-level definition whose type is a data type (F14).
 
@@ -379,7 +486,7 @@ An instance is a top-level definition whose type is a data type (F14).
 | `Flag` | 0 or 1 in an i64 |
 | A data type | the heap form of `docs/host/README.md` |
 | A definition hash | 32 bytes, big-endian (`docs/PLAN.md` section 3) |
-| The base types of section 5 | S4 gives check and eval only; S4 types are not entry types on any target (non-`Nat`/`Flag` definitions are skipped during lowering), and IR lowering (`src/front/lower.c`, `REFUSE_LOWER`) refuses any residual S4 operation inside a lowered `Nat`/`Flag` entry, for each S5 target (Q-S5-2); S6 gives the circuit encodings of `F p`, `Bool`, `U32`, `U64` and `Prod` inside a `zkProve` relation (Q-S6-1); S7 gives the FHE op graph of a function to `Ct` and the MPC circuit of a function to `Sum Abort (F p)` (Q-S7-3); other target encodings: slice S9 |
+| The base types of section 5 | S4 gives check and eval only; S4 types are not entry types on any target (non-`Nat`/`Flag` definitions are skipped during lowering), and IR lowering (`src/front/lower.c`, `REFUSE_LOWER`) refuses any residual S4 operation inside a lowered `Nat`/`Flag` entry, for each S5 target (Q-S5-2); S6 gives the circuit encodings of `F p`, `Bool`, `U32`, `U64` and `Prod` inside a `zkProve` relation (Q-S6-1); S7 gives the FHE op graph of a function to `Ct` and the MPC circuit of a function to `Sum Abort (F p)` (Q-S7-3); S9 gives check and eval of the Governance types and the `notary-gov` v1 bundle of `build --gov`, and IR lowering refuses each governance operation (`REFUSE_LOWER`) |
 
 ## 8. Host and target
 
@@ -486,10 +593,13 @@ answers verbatim.
   parties) for the FHE decryption key and the tree-head signing key
   (Q-S1-10 (a)).
 - O11. The model size. RULED 2026-11-30 (USER): 3,000,000,000 bytes at
-  most (Q-S1-11 (a)). Slice S9.
+  most (Q-S1-11 (a)). DONE in S9: the checker refuses a larger model
+  (`GOV_MODEL_SIZE`) and a peak memory above 4,000,000,000 bytes
+  (`GOV_MEM`; section 7).
 - O12. The ZK proof of governance. RULED 2026-11-30 (USER): the
   `GovProof` proves the inference of a small distilled scorer only
-  (Q-S1-12 (c)). Slice S9.
+  (Q-S1-12 (c)). DONE in S9 (Q-S9-1): the single PLONKish proof of
+  section 7.
 - O13. The zkVM. RULED 2026-11-30 (USER): SP1; S8 pins the release
   (Q-S1-13 (b)). CLOSED 2026-12-07 (S8): SP1 `v6.3.1` (commit
   `6a674dddf`), RV64IM ELF64 (section 7). Limits of the source check:
@@ -505,7 +615,10 @@ answers verbatim.
   mountain range of at most 64 peak digests with no `fold`. FHE and MPC
   types: RULED 2026-12-06 (USER) for S7 (Q-S7-1, Q-S7-2): `Pk`, `Sk`,
   `Bk`, `Ct`, `Share p n`, `MacKey p n`, `Triple p n` and `Abort` are
-  core types in C (`VIS_GUEST`). Governance types: not ruled (slice S9).
+  core types in C (`VIS_GUEST`). Governance types: RULED 2026-12-07
+  (USER) for S9 (Q-S9-2): `Model`, `Prompt`, `Genome`, `Fitness`, `Seed`
+  and `GovProof` are core types in C (`VIS_GUEST`), and S9 adds
+  `GovRefusal`.
 - O16. The Poseidon2 instance (Q-S3-1). RULED 2026-12-01 (USER): the
   paper instance (Q-S3-1 (a)). The BN254 scalar field, width 3, R_F 8,
   R_P 56, S-box x^5, external matrix circ(2, 1, 1), internal matrix
@@ -523,7 +636,11 @@ answers verbatim.
   arithmetic SPDZ circuit over `F p` plus a Bristol Fashion listing for
   the boolean sub-parts. Slice S7.
 - O19. The scorer bound and the rest of the `GovProof` statement
-  (Q-S9-1). Not ruled (slice S9).
+  (Q-S9-1). RULED 2026-12-07 (USER, Q-S9-1 (a)): one static PLONKish
+  proof within `k <= 16` (65,530 usable rows) covers the integer scorer
+  inference, the argmax selection, the fitness floor and the R4 commit
+  gate. Measured in S9: `D_in 64`, `H 29`, `pop 32` gives 63,429 rows
+  and passes; `H 30` gives 65,605 rows and gets `GOV_PROOF` (section 7).
 - O20. The step limit of the evaluator under PLAN R1. Probe-forced
   (`probe/CAPABILITY.md` section 3): `docs/PLAN.md` section 2 lists the
   stack depth, and it does not list the step limit. RULED (Q-S2-3): the
@@ -642,4 +759,27 @@ esm bad rows, 22 db rows, the S6 and S7 counts of the status of
 2026-12-06 with no change, 44 riscv emit modules, 7 riscv refusals, 2
 pinned riscv outputs with 0 mismatches, 71 riscv bad rows and 28 riscv
 check rows. The open items H1, H2, H3 and O1 are in `docs/STATUS.md`.
-S9 is next.
+
+Status 2026-12-07: S9 is complete. The USER ruled Q-S9-1 to Q-S9-4
+(O15 for Governance and O19; O11 and O12 are done). The host has the
+Governance core types and operations, the `NMOD` v1 integer engine, the
+`SCORER` v1 scorer, the deterministic genetic algorithm and the single
+`GovProof` circuit within `k <= 16`. `langc build PROG --gov OUT` is
+the 10th build target, and `langc amend PROG` commits a winner in one
+R4 transaction. The source audit found F1 and F2, and each has a fix:
+the model load keeps one copy of the file, and the KV cache has
+`kv_seq` positions. Each of the 42 mutants of the S9 kill suite turns a
+row red. The gate gives 42 examples, 21 parse refusals, 239 check
+refusals, 10 kit-only refusals, 265 evals, 42 ir lowerings, 10 ir
+refusals, 45 wasm rows, 45 c99 modules, 45 ubtool modules, 45 ubsan
+modules, 45 native builds, 45 esm modules, 45 riscv modules, 2001
+differential cases x 5 targets with 0 mismatches, 21 ub bad rows, 13
+esm bad rows, 23 db rows, 45 riscv emit modules, 7 riscv refusals, 2
+pinned riscv outputs with 0 mismatches, 71 riscv bad rows, 28 riscv
+check rows, 60 gov model checks, 3 gov emit modules, 2 bit-exact repeat
+runs, 2 good amendments and 5 refused amendments, 20 gov refusals, 3
+valid gov bundles (`govtool` and `sattool`), 2 pinned gov outputs with
+0 mismatches, 32 gov bad rows and 25 gov check rows. The S6 and S7 rows
+pass with 0 failures. The decisions D3 (the surface name `govAmend`)
+and D10 (the single-copy model load) are not USER rulings, and they are
+in `docs/STATUS.md` with the open items of S8. S10 is next.

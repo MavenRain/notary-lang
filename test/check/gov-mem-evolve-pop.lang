@@ -1,0 +1,7 @@
+-- GOV_MEM (S9 U2): b = 3,000,000,000, t = 252, pop = 22 exceeds 4,000,000,000 B peak memory.
+def h : Bytes 32 := bytesZero 32
+def m : Model 3000000000 252 := mkModel 3000000000 252 h
+def r : Root Sha256 := logRoot Sha256 (logEmpty Sha256)
+def s : Seed := seedFromRoot Sha256 r
+def g : Genome := mkGenome 4 1 0x01020304 0x61
+def bad : Genome := govEvolve 3000000000 252 4 22 1 m 0x01020304 s g

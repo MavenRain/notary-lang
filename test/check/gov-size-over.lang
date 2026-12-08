@@ -1,0 +1,2 @@
+-- GOV_MODEL_SIZE (S9 U2): model size 3,000,000,001 exceeds 3,000,000,000 bytes.
+def bad : Type 0 := Model 3000000001 1

@@ -1,0 +1,2 @@
+-- S9 U3 gov refusal: no govProve entry and no govAmend entry.
+def x : U64 := 42

@@ -1,0 +1,2 @@
+-- GOV_MODEL_SIZE (S9 U2): neutral model size is refused.
+def bad : U64 -> Type 0 := fun (b : U64) => Model b 1

@@ -1,0 +1,7 @@
+-- GOV_LIMIT (S9 U2): population 33 exceeds maximum 32.
+def h : Bytes 32 := bytesZero 32
+def m : Model 6924 4 := mkModel 6924 4 h
+def r : Root Sha256 := logRoot Sha256 (logEmpty Sha256)
+def s : Seed := seedFromRoot Sha256 r
+def g : Genome := mkGenome 4 1 0x01020304 0x61
+def bad : Genome := govEvolve 6924 4 4 33 1 m 0x01020304 s g

@@ -9,15 +9,29 @@ Each definition has the hash of its syntax tree as its key. Text files are
 an input format and an export view.
 
 It comes from lang-template with the tcc-wasm host (TinyCC). Status:
-slices S1 to S8 of `docs/PLAN.md` section 9 are complete
+slices S1 to S9 of `docs/PLAN.md` section 9 are complete
 (`docs/STATUS.md`). `langc build` writes Wasm, C99, a native executable,
 an ES module, a PLONKish circuit (`--plonkish`, BN254), an AIR
 (`--air`, Goldilocks), an FHE op graph (`--fhe`, TFHE), an MPC
-circuit (`--mpc`, SPDZ over BN254 or Goldilocks) or a static RV64IM ELF64
-image for SP1 `v6.3.1` (commit `6a674dddf`, `--riscv OUT`). The 5-way
+circuit (`--mpc`, SPDZ over BN254 or Goldilocks), a static RV64IM ELF64
+image for SP1 `v6.3.1` (commit `6a674dddf`, `--riscv OUT`) or a
+Governance bundle (`--gov OUT`: `notary-gov` v1 JSON with one PLONKish
+`GovProof`). These are the 10 build targets. The 5-way
 differential grid checks 2001 cases x 5 targets with 0 mismatches, and
 `build/rvtool` and `build/rvchecktool` check the E-7 allowlist and writer
-invariants (44 modules, 71 bad rows, 28 check rows, 2 pinned outputs).
+invariants (45 modules, 71 bad rows, 28 check rows, 2 pinned outputs).
+
+`langc --model PATH --scorer PATH build PROG --gov OUT` and `langc
+[--db PATH] --model PATH --scorer PATH amend PROG` are the Governance
+commands (S9). The model is an `NMOD` v1 integer file of at most
+3,000,000,000 bytes, and the scorer is a `SCORER` v1 file. The static
+E-8 check keeps the peak memory at or below 4,000,000,000 bytes.
+`amend` commits the winner of the genetic algorithm in one transaction,
+or it refuses with `GOV_AMEND`. `build/govtool` verifies a bundle
+independently, and `build/govchecktool` gives 60 checks and 25 check
+rows. The gate has 3 emit modules, 2 bit-exact repeat runs, 2 good and
+5 refused amendments, 20 refusals, 3 valid bundles, 32 bad rows and 2
+pinned outputs for Governance.
 `docs/PLAN.md` holds the rulings, the slices and the open questions.
 
 ## When to use notary-lang (draft)
@@ -51,6 +65,14 @@ invariants (44 modules, 71 bad rows, 28 check rows, 2 pinned outputs).
 - `test/rvtool.c` (`build/rvtool`), `test/rvchecktool.c`
   (`build/rvchecktool`) and `test/rvcheck/expect.txt`: the E-7 checker
   and runner, the 28 writer check rows and the 63 bad-input rows (S8).
+- `src/gov/model.{h,c}`, `src/gov/ga.{h,c}`, `src/gov/proof.{h,c}` and
+  `src/front/gov.{h,c}`: the `NMOD` v1 integer engine, the `SCORER` v1
+  scorer and the genetic algorithm, the `GovProof` circuit, and the
+  `--gov OUT` writer with the `amend` steps (S9).
+- `test/govtool.c` (`build/govtool`), `test/govchecktool.c`
+  (`build/govchecktool`), `test/gov/` and `test/govcheck/`: the
+  independent bundle verifier, the 60 checks and the 25 check rows, the
+  guest programs with the 2 fixtures, and the bad-input rows (S9).
 
 ## Codebase verbs
 
@@ -74,6 +96,10 @@ checked term and its type.
   - `dependents HEX`: each named definition that refers to HEX, directly or
     through other definitions.
   - `history NAME`: each add or rename row of the log that names NAME.
+- `langc --model PATH --scorer PATH amend PROG`: does the Governance run
+  of PROG and checks the winner again before it opens the database, then
+  adds the winner in one transaction (S9). A failure prints one fault
+  line and `GOV_AMEND`, and the database does not change.
 
 A fault gives one line `{"fault":VERB,"hash":...,"name":...,"constraint":...}`
 and exit 1, and the database does not change. When a different process holds

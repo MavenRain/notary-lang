@@ -1,0 +1,4 @@
+-- GOV_MEM (S9 U2): b = 3,000,000,000 and t = 254 exceeds 4,000,000,000 B peak memory.
+def h : Bytes 32 := bytesZero 32
+def m : Model 3000000000 254 := mkModel 3000000000 254 h
+def bad : Prompt := infer 3000000000 254 m (mkPrompt 1 0x00)

@@ -1,0 +1,2 @@
+-- GOV_LIMIT (S9 U2): name length 0 in mkGenome is below minimum 1.
+def bad : Genome := mkGenome 4 0 0x01020304 bytesEmpty

@@ -1,0 +1,4 @@
+-- TYPE_MISMATCH (S9 U2): infer token index must match Model index.
+def h : Bytes 32 := bytesZero 32
+def m : Model 6924 4 := mkModel 6924 4 h
+def bad : Prompt := infer 6924 8 m (mkPrompt 1 0x00)

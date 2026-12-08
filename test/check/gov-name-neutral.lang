@@ -1,0 +1,3 @@
+-- GOV_LIMIT (S9 U2): neutral name length in mkGenome is refused.
+def bad : (k : U64) -> Bytes k -> Genome :=
+  fun (k : U64) (nm : Bytes k) => mkGenome 4 k 0x01020304 nm

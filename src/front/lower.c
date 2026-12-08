@@ -807,6 +807,37 @@ static int lower_canon(Low *l, Buf *b, const Value *v, Operand *out) {
   case OP_MPC_CORRUPT:
   case OP_MPC_OPEN:
     return refuse(l, "an MPC operation");
+  case OP_MODEL:
+  case OP_PROMPT:
+  case OP_GENOME:
+  case OP_FITNESS:
+  case OP_SEED:
+  case OP_GOV_PROOF:
+  case OP_GOV_REFUSAL:
+  case OP_MODEL_VAL:
+  case OP_PROMPT_VAL:
+  case OP_GENOME_VAL:
+  case OP_FITNESS_VAL:
+  case OP_SEED_VAL:
+  case OP_GOV_PROOF_VAL:
+  case OP_GOV_REFUSAL_VAL:
+  case OP_MK_MODEL:
+  case OP_MK_PROMPT:
+  case OP_PROMPT_BYTES:
+  case OP_MK_GENOME:
+  case OP_GENOME_BYTES:
+  case OP_GENOME_NAME:
+  case OP_SEED_FROM_ROOT:
+  case OP_INFER:
+  case OP_SCORE:
+  case OP_GOV_SELECT:
+  case OP_GOV_CROSSOVER:
+  case OP_GOV_MUTATE:
+  case OP_GOV_EVOLVE:
+  case OP_GOV_PROVE:
+  case OP_GOV_VERIFY:
+  case OP_AMEND:
+    return refuse(l, "a governance operation");
   }
   return internal(l, "an unknown operation");
 }
@@ -1550,6 +1581,37 @@ static int lower_stuck(Low *l, Buf *b, const Value *v, Operand *out) {
   case OP_MPC_CORRUPT:
   case OP_MPC_OPEN:
     return refuse(l, "an MPC operation");
+  case OP_MODEL:
+  case OP_PROMPT:
+  case OP_GENOME:
+  case OP_FITNESS:
+  case OP_SEED:
+  case OP_GOV_PROOF:
+  case OP_GOV_REFUSAL:
+  case OP_MODEL_VAL:
+  case OP_PROMPT_VAL:
+  case OP_GENOME_VAL:
+  case OP_FITNESS_VAL:
+  case OP_SEED_VAL:
+  case OP_GOV_PROOF_VAL:
+  case OP_GOV_REFUSAL_VAL:
+  case OP_MK_MODEL:
+  case OP_MK_PROMPT:
+  case OP_PROMPT_BYTES:
+  case OP_MK_GENOME:
+  case OP_GENOME_BYTES:
+  case OP_GENOME_NAME:
+  case OP_SEED_FROM_ROOT:
+  case OP_INFER:
+  case OP_SCORE:
+  case OP_GOV_SELECT:
+  case OP_GOV_CROSSOVER:
+  case OP_GOV_MUTATE:
+  case OP_GOV_EVOLVE:
+  case OP_GOV_PROVE:
+  case OP_GOV_VERIFY:
+  case OP_AMEND:
+    return refuse(l, "a governance operation");
   }
   return internal(l, "an unknown operation");
 }

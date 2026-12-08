@@ -1,0 +1,2 @@
+-- GOV_LIMIT (S9 U2): name length 256 in mkGenome exceeds maximum 255.
+def bad : Genome := mkGenome 4 256 0x01020304 (bytesZero 256)

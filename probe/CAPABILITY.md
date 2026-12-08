@@ -197,6 +197,27 @@ the 14 tools stay on `$(TCC)`. Each of the 24 mutants of the S8 kill
 suite turns a row red (24 of 24 killed, 0 survived). The S1 probe
 baseline stays as recorded below.
 
+Status 2026-12-07 (S9): Q-S9-1 to Q-S9-4 and `SPEC.md` O11, O12, O15
+(Governance) and O19 are closed. S9 adds the Governance capability:
+core `VIS_GUEST` types and 16 surface operations (`govAmend` per D3),
+the pure integer `NMOD` v1 engine (single-copy streaming load with
+chunked SHA-256 and `<= 65,536` B chunk, `kv_seq` KV cache, zero
+`float`, `double`, `libm` or `__int128`), the `SCORER` v1 integer ReLU
+MLP and deterministic SHA-256 counter-DRBG genetic algorithm, a single
+measured `k <= 16` BN254 `notary-plonkish` v1 `GovProof` circuit
+(`64/29/32 -> 63,429 <= 65,530` rows; `64/30/32 -> 65,605` refused with
+`GOV_PROOF`), the 10th build target (`--gov OUT`, 3-line `notary-gov` v1
+JSON via temp file and atomic rename), the R4 `amend` verb (steps 1 to 3
+before database open; step 4 atomic `store_add` and `add_recheck` commit
+or rollback with `GOV_AMEND`), and the tools `build/govtool` and
+`build/govchecktool`. Static E-8 bounds (`GOV_PEAK_MEM_MAX =
+4,000,000,000` B; `2,998,904,832` B admitted, `2,998,904,833` B refused
+with `GOV_MEM`) and the F1 and F2 audit fixes enforce strict 4 GB
+compliance with disjoint transient arenas. All 16 tools stay on
+`$(TCC)`. Each of the 42 mutants of the S9 kill suite fails a gate row
+(42 of 42 killed, 0 survived). The S1 probe baseline stays as recorded
+below.
+
 1. A program is one file, and the driver takes one path (section 2). From
    S3 the unit is the codebase database (`docs/PLAN.md` section 3); `langc
    add FILE` keeps the one-file input form.

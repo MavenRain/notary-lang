@@ -1,0 +1,2 @@
+-- GOV_LIMIT (S9 U2): neutral token bound is refused.
+def bad : U64 -> Type 0 := fun (t : U64) => Model 1024 t
