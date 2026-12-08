@@ -26,6 +26,7 @@
 #include "fhe.h"
 #include "mpc.h"
 #include "riscv.h"
+#include "serve.h"
 #include "target.h"
 
 #define ARENA_LIMIT_BYTES ((size_t)1 << 30)
@@ -43,6 +44,7 @@ typedef enum {
   CMD_AMEND, /* notary-lang S9 U3 */
   CMD_FMT, /* notary-lang S10 U2 */
   CMD_MCP, /* notary-lang S10 U3 */
+  CMD_SERVE, /* notary-lang S11 U2 */
 } Command;
 
 typedef enum {
@@ -74,6 +76,9 @@ typedef struct {
   const char *scorer_path; /* notary-lang S9 U3: --scorer PATH */
   int json; /* notary-lang S10 U2: check --json */
   int fmt_check; /* notary-lang S10 U2: fmt --check */
+  int serve_stdio; /* notary-lang S11 U2: serve --stdio */
+  long serve_port; /* notary-lang S11 U2: serve --port N (-1 if unset) */
+  const char *serve_config; /* notary-lang S11 U2: serve --config FILE */
 } Options;
 
 static const struct {
@@ -92,6 +97,7 @@ static const struct {
   {"amend", CMD_AMEND},
   {"fmt", CMD_FMT},
   {"mcp", CMD_MCP},
+  {"serve", CMD_SERVE},
 };
 
 static const struct {
@@ -123,6 +129,7 @@ static int usage(FILE *err) {
         "       langc [--kit] [--db PATH] --model PATH --scorer PATH amend PROG\n"
         "       langc fmt [--check] PROG\n"
         "       langc [--kit] [--db PATH] mcp\n"
+        "       langc [--kit] [--db PATH] serve (--stdio | --port N) [--config FILE]\n"
         "--kit: the kit mode, the trusted test scope of the kit gate\n"
         "--db: the codebase database (default notary.db in the cwd)\n"
         "--model: NMOD v1 model file (build --gov and amend only)\n"
@@ -180,6 +187,64 @@ static int parse_build_options(int argc, char **argv, Options *opt, Diag *diag) 
   return 1;
 }
 
+static int is_serve_flag(const char *arg) {
+  return strcmp(arg, "--stdio") == 0 ||
+         strcmp(arg, "--port") == 0 ||
+         strcmp(arg, "--config") == 0;
+}
+
+static int parse_serve_port(const char *s, long *out) {
+  size_t len = strlen(s);
+  long val = 0;
+  size_t i;
+  if (len < 1u || len > 5u) return 0;
+  for (i = 0u; i < len; i++) {
+    if (s[i] < '0' || s[i] > '9') return 0;
+    val = val * 10L + (long)(s[i] - '0');
+  }
+  if (val > 65535L) return 0;
+  *out = val;
+  return 1;
+}
+
+static int parse_serve_options(int argc, char **argv, Options *opt, Diag *diag) {
+  for (int i = 2; i < argc; i++) {
+    if (strcmp(argv[i], "--stdio") == 0) {
+      if (opt->serve_stdio) return diag_fail(diag, "USAGE", NULL, "duplicate --stdio");
+      opt->serve_stdio = 1;
+      continue;
+    }
+    if (strcmp(argv[i], "--port") == 0) {
+      long port = -1;
+      if (opt->serve_port >= 0) return diag_fail(diag, "USAGE", NULL, "duplicate --port");
+      if (i + 1 >= argc || is_serve_flag(argv[i + 1])) {
+        return diag_fail(diag, "USAGE", NULL, "serve --port needs a port number");
+      }
+      if (!parse_serve_port(argv[++i], &port)) {
+        return diag_fail(diag, "USAGE", NULL, "serve --port must be 0..65535");
+      }
+      opt->serve_port = port;
+      continue;
+    }
+    if (strcmp(argv[i], "--config") == 0) {
+      if (opt->serve_config != NULL) return diag_fail(diag, "USAGE", NULL, "duplicate --config");
+      if (i + 1 >= argc || is_serve_flag(argv[i + 1])) {
+        return diag_fail(diag, "USAGE", NULL, "serve --config needs a path");
+      }
+      opt->serve_config = argv[++i];
+      continue;
+    }
+    return diag_fail(diag, "USAGE", NULL, "unknown serve argument '%s'", argv[i]);
+  }
+  if (opt->serve_stdio && opt->serve_port >= 0) {
+    return diag_fail(diag, "USAGE", NULL, "serve takes either --stdio or --port, not both");
+  }
+  if (!opt->serve_stdio && opt->serve_port < 0) {
+    return diag_fail(diag, "USAGE", NULL, "serve requires --stdio or --port N");
+  }
+  return 1;
+}
+
 static int is_global_flag(const char *arg) {
   return strcmp(arg, "--kit") == 0 ||
          strcmp(arg, "--db") == 0 ||
@@ -197,6 +262,7 @@ static int parse_options(int argc, char **argv, Options *opt, Diag *diag) {
   memset(opt, 0, sizeof *opt);
   opt->mode = CHECK_GUEST;
   opt->db_path = "notary.db";
+  opt->serve_port = -1;
 
   while (pos < argc && is_global_flag(argv[pos])) {
     if (strcmp(argv[pos], "--kit") == 0) {
@@ -314,6 +380,9 @@ static int parse_options(int argc, char **argv, Options *opt, Diag *diag) {
       break;
     case CMD_MCP:
       ok = argc == 2 ? 1 : diag_fail(diag, "USAGE", NULL, "mcp takes no arguments");
+      break;
+    case CMD_SERVE:
+      ok = parse_serve_options(argc, argv, opt, diag);
       break;
   }
   if (!ok) return 0;
@@ -491,6 +560,7 @@ static int run_target(const Options *opt, Machine *machine, Diag *diag) {
     case CMD_AMEND:
     case CMD_FMT:
     case CMD_MCP:
+    case CMD_SERVE:
       break;
   }
   switch (opt->target) {
@@ -734,6 +804,24 @@ static int run(const Options *opt, Arena *arena, Diag *diag) {
     signal(SIGPIPE, SIG_IGN);
     return mcp_serve(&cfg, stdin, stdout);
   }
+  if (opt->command == CMD_SERVE) {
+    ServeConfig cfg;
+    ServeEnv senv;
+    serve_config_default(&cfg);
+    if (opt->serve_config != NULL && !serve_config_load(arena, opt->serve_config, &cfg, diag)) {
+      return 2;
+    }
+    memset(&senv, 0, sizeof senv);
+    senv.tool.db_path = opt->db_path;
+    senv.tool.mode = opt->mode;
+    senv.cfg = &cfg;
+    senv.deadline_ms = SERVE_DEADLINE_MS;
+    signal(SIGPIPE, SIG_IGN);
+    if (opt->serve_stdio) {
+      return serve_stdio(&senv, stdin, stdout, diag) ? 0 : 2;
+    }
+    return serve_port(&senv, (uint16_t)opt->serve_port, stdout, diag) ? 0 : 2;
+  }
   if (opt->command == CMD_FMT) {
     FmtBuf out;
     if (!read_source(arena, opt->prog_path, &text, &len, diag)) return 2;
@@ -781,6 +869,7 @@ static int run(const Options *opt, Arena *arena, Diag *diag) {
       return 0;
     case CMD_FMT:
     case CMD_MCP:
+    case CMD_SERVE:
       return 0;
     case CMD_EVAL:
       return eval_command(&machine, opt->entry, opt->args, opt->arg_count, stdout, stderr);

@@ -46,6 +46,7 @@ All verbs live in `build/langc` (`src/main.c`):
 - `langc [--db PATH] query FORM ARG`: run one of the 8 read-only query forms: `name`, `hash`, `refs`, `dependents`, `history`, `callers`, `type`, `find-by-signature`.
 - `langc [--db PATH] --model PATH --scorer PATH amend PROG`: run deterministic governance evolution and commit the winner transactionally.
 - `langc [--db PATH] mcp`: serve JSON-RPC over stdio with 7 tools: `check`, `fmt`, `query`, `callers`, `dependents`, `type`, `find_by_signature`.
+- `langc [--db PATH] serve (--stdio | --port N) [--config FILE]`: serve HTTP/1.1 on stdio or `127.0.0.1:N` with 3 free discovery routes (`/openapi.yaml`, `/llms.txt`, `/.well-known/ai-donate.json`) and 3 paid x402 v2 placeholder routes (402 in M0; see `server.json`, `docs/openapi.yaml`, `llms.txt`, `funding.json`).
 
 ## Diagnostics
 

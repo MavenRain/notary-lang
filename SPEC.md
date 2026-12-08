@@ -1,6 +1,6 @@
 # notary-lang specification (draft)
 
-Status: draft before milestone M0. `notary-lang` is a working name.
+Status: milestone M0 complete (slices S1 to S11). `notary-lang` is a working name.
 
 Fill each section. The quoted line under each heading says what to write
 there. Delete the quoted line when the section is complete.
@@ -590,6 +590,62 @@ The agent surface (S10, Q-S10-1 to Q-S10-4):
   `build/toktool` counts pieces with a documented ASCII pre-tokenizer,
   and the gate verifies the table.
 
+The discovery, funding and paid endpoint surface (S11, Q-S11-1 to
+Q-S11-3):
+
+- `langc [--kit] [--db PATH] serve (--stdio | --port N) [--config FILE]`
+  runs the HTTP/1.1 server (`src/serve.h`, `src/serve.c`). `--stdio`
+  uses stdin and stdout. `--port N` binds `127.0.0.1:N` only (`N` = 0
+  gives an ephemeral port), accepts one connection at a time, replies
+  with `Connection: close`, gives 408 after a 5 s read deadline, has no
+  TLS, no threads and no fork, and ignores `SIGPIPE`. The fail-closed
+  limits are: `GET` and `POST` only (405 with `Allow`), `HTTP/1.1` and
+  `HTTP/1.0` only (505), a request line of at most 2048 bytes (414), at
+  most 32 headers in a header block of at most 8192 bytes (431), no
+  `Transfer-Encoding` (400), one valid decimal `Content-Length` for each
+  `POST` (400), a body of at most 1 MiB (413), a JSON depth of 32, a 64
+  MiB arena for each request, and 404 for an unknown path or a query
+  string.
+- `--config FILE` goes through `src/jsonin.c` and refuses an unknown
+  key, a missing or wrong `schema`, an empty `facilitator`, a price with
+  a leading zero and an invalid CAIP-2 or hex value (`SERVE_CONFIG`,
+  exit 2). With no `--config`, the defaults are the placeholder values
+  of `docs/serve.example.json`.
+- The 3 free `GET` routes come from assets that the build embeds
+  (`gen/embed_assets.c` writes `build/serve_assets.c`): `/openapi.yaml`
+  (`application/yaml`), `/llms.txt` (`text/plain; charset=utf-8`) and
+  `/.well-known/ai-donate.json` (`application/json`).
+- The 3 paid `POST` routes are `/v1/check-circuit` (`"50000"` atomic
+  units, 0.05 USD; `circuit_lower_program` and `cir_check`),
+  `/v1/query-laws` (`"10000"`, 0.01 USD; `query_run_env`) and
+  `/v1/verify-record-proof` (`"20000"`, 0.02 USD; `mmr_verify_inclusion`
+  and `mmr_verify_consistency`, with a proof path limit of 64). In M0
+  each paid route fails closed with `402 Payment Required` and makes no
+  facilitator call and no network call, also when the config has
+  `"placeholder": false`.
+- The x402 v2 wire format (`src/x402.h`, `src/x402.c`): the
+  `PAYMENT-REQUIRED` header is the strict RFC 4648 base64 text of the
+  JSON body, and the body is the same JSON (`x402Version` 2, `scheme`
+  `exact`, `network` `eip155:84532`, `asset`
+  `0x036CbD53842c5426634e7929541eC2318f3dCF7e`, `payTo` the zero
+  address, `maxTimeoutSeconds` 60 and `extra.placeholder` true). The
+  server validates a `PAYMENT-SIGNATURE` header through a ladder of 8
+  statuses and all 6 `accepted` fields; a v1 `X-PAYMENT` header gets a
+  hint to use v2, and a duplicate `PAYMENT-SIGNATURE` header gives 400.
+- The 5 discovery and funding files are `server.json` (MCP registry
+  schema `2025-12-11`, name `io.github.MavenRain/notary-lang`, `version`
+  `s10`, stdio metadata in `_meta`), `docs/openapi.yaml` (OpenAPI
+  `3.1.0` as JSON text, which is valid YAML 1.2; 3 free and 3 paid
+  routes with the 402 response, headers and schemas), `llms.txt` (each
+  link names a file of the repository; placeholder and x402 notices),
+  `funding.json` (schema `v1.1.1`, placeholder entity, `licenses`
+  `spdx:MIT` and `spdx:Apache-2.0`, placeholder channels and plans) and
+  `.well-known/ai-donate.json` (`version` 1, `placeholder` true,
+  `policy.agents` `welcome`). The repository has no
+  `.github/FUNDING.yml`: `MavenRain/.github/FUNDING.yml` stays the one
+  sponsor channel for humans (Q-S11-3). `build/disctool` checks the 5
+  files offline against 17 negative fixtures in `test/disc-bad/`.
+
 ## 9. Open items
 
 O1 to O14 are the questions Q-S1-1 to Q-S1-14. `docs/PLAN.md` section 1
@@ -635,7 +691,13 @@ answers verbatim.
   not on disk, and there is no end-to-end SP1 prover run. Slice S8.
 - O14. The funding files and the paid endpoint. RULED 2026-11-30 (USER):
   the account-wide `FUNDING.yml` and a native `langc serve` with
-  placeholders (Q-S1-14 (a)). Slice S11.
+  placeholders (Q-S1-14 (a)). CLOSED 2026-12-08 (S11, Q-S11-1 to
+  Q-S11-3): `langc serve` in x402 v2 placeholder mode and the 5
+  discovery and funding files (`server.json`, `docs/openapi.yaml`,
+  `llms.txt`, `funding.json`, `.well-known/ai-donate.json`, section 8).
+  The repository has no `.github/FUNDING.yml`; the account file
+  `MavenRain/.github/FUNDING.yml` stays the one sponsor channel for
+  humans. Slice S11.
 - O15. The host form of each base type (a core type in C or a domain
   family) and the run-time form of the record tree. RULED 2026-12-02
   (USER) for S4 (Q-S4-1 to Q-S4-6): the Words, Field, Record and ZK types
@@ -824,5 +886,25 @@ kill suite turns a row red. The S10 gate rows: the `fmt` fixed point on
 fixtures with 0 mismatches, 14 `check --json` rows, 87 `query` checks,
 43 MCP requests, 5 skill examples and a token table of 4 tasks x 3
 languages with 0 drift. The rows of S1 to S9 pass with 0 failures. The
-S10 decisions that are not USER rulings are in `docs/STATUS.md`. S11 is
-next.
+S10 decisions that are not USER rulings are in `docs/STATUS.md`.
+
+Status 2026-12-08: S11 is complete, and milestone M0 is complete (slices
+S1 to S11). The USER ruled Q-S11-0 to Q-S11-4 (O14 is closed). The host
+has the HTTP/1.1 server `langc serve` in x402 v2 placeholder mode,
+`docs/serve.example.json`, build-time embedded assets
+(`gen/embed_assets.c` -> `build/serve_assets.c`), the 5 discovery and
+funding files (`server.json`, `docs/openapi.yaml`, `llms.txt`,
+`funding.json`, `.well-known/ai-donate.json`), `build/servetool` and
+`build/disctool` (section 8). The Q-S11-0 fact-check found no document
+that disagrees with the printer: an atomic Sigma body prints as
+`Sigma (x : A) B`, and a non-atomic body in a full-term position prints
+as `(x : A) * B`. The S11 source audit fixed its findings, each with a
+test, and each of the 37 mutants of the S11 kill suite turns a row red
+(37/37 killed, 0 survived). The S11 gate rows: `serve http` (3 free, 3
+paid-402, 20 limit checks), `serve x402` (48 wire checks, 26 tool
+handler checks), `serve loopback` (7 socket checks), `discovery files`
+(5 valid, 17 bad refused) and `serve assets` (3 routes byte-identical).
+The 23 `check-clang` groups give 0 warnings, the `build` target makes 22
+binaries (`langc` and 21 TinyCC tools), and all prior slice rows pass
+with 0 failures. The S11 decisions that are not USER rulings (D-U3-1 to
+D-U3-4, D-U4-1 and D-U5-1) are in `docs/STATUS.md`.

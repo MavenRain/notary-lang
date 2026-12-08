@@ -2802,6 +2802,99 @@ if [ "$u4_st" -ne 0 ] || [ "$u4_rk_row" != "| t1-arith | notary | 21 | 47 | 4 |"
   fail=$((fail + 1))
 fi
 
+# S11 U2: langc serve (HTTP/1.1, x402 v2, verification handlers, loopback).
+printf 'def serveId : U64 -> U64 := fun (x : U64) => x\n' >"$tmp/serve-fixture.lang"
+s11u2_st=0
+build/langc --db "$tmp/serve.db" add "$tmp/serve-fixture.lang" >"$tmp/serve-add.out" 2>&1 || s11u2_st=$?
+if [ "$s11u2_st" -ne 0 ]; then
+  echo "FAIL serve fixture db add: rc=$s11u2_st"
+  fail=$((fail + 1))
+fi
+s11u2_st=0
+build/servetool "$tmp/serve.db" docs/serve.example.json >"$tmp/servetool.out" 2>"$tmp/servetool.err" || s11u2_st=$?
+s11u2_l1=$(awk 'NR==1{print}' "$tmp/servetool.out")
+s11u2_l2=$(awk 'NR==2{print}' "$tmp/servetool.out")
+s11u2_l3=$(awk 'NR==3{print}' "$tmp/servetool.out")
+if [ "$s11u2_st" -ne 0 ] ||
+   [ "$s11u2_l1" != "serve http: 3 free / 3 paid-402 / 20 limit checks" ] ||
+   [ "$s11u2_l2" != "serve x402: 48 wire checks / 26 tool handler checks" ] ||
+   [ "$s11u2_l3" != "serve loopback: 7 socket checks" ]; then
+  echo "FAIL servetool: rc=$s11u2_st err=$(head -n 1 "$tmp/servetool.err")"
+  fail=$((fail + 1))
+else
+  printf '%s\n%s\n%s\n' "$s11u2_l1" "$s11u2_l2" "$s11u2_l3"
+fi
+
+# S11 U2 CLI stdio checks (200 free + 402 paid with --config).
+s11u2_st=0
+printf 'GET /llms.txt HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n' | build/langc serve --stdio >"$tmp/serve-200.out" 2>"$tmp/serve-200.err" || s11u2_st=$?
+if [ "$s11u2_st" -ne 0 ] || ! rg -q '^HTTP/1\.1 200 OK' "$tmp/serve-200.out" || ! rg -q '^Connection: close' "$tmp/serve-200.out" || ! rg -q '# notary-lang' "$tmp/serve-200.out"; then
+  echo "FAIL serve --stdio 200: rc=$s11u2_st"
+  fail=$((fail + 1))
+fi
+s11u2_st=0
+printf 'POST /v1/check-circuit HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}' | build/langc serve --stdio --config docs/serve.example.json >"$tmp/serve-402.out" 2>"$tmp/serve-402.err" || s11u2_st=$?
+if [ "$s11u2_st" -ne 0 ] || ! rg -q '^HTTP/1\.1 402 Payment Required' "$tmp/serve-402.out" || ! rg -q '^PAYMENT-REQUIRED: ' "$tmp/serve-402.out" || ! rg -q '"amount":"50000"' "$tmp/serve-402.out"; then
+  echo "FAIL serve --stdio 402: rc=$s11u2_st"
+  fail=$((fail + 1))
+fi
+
+# S11 U2 CLI USAGE and config fault rows (all must exit 2).
+s11u2_cli_rc2() {
+  s11u2_tag="$1"
+  shift
+  s11u2_st=0
+  build/langc "$@" </dev/null >"$tmp/serve-u.out" 2>"$tmp/serve-u.err" || s11u2_st=$?
+  if [ "$s11u2_st" -ne 2 ]; then
+    echo "FAIL serve cli $s11u2_tag: want rc=2, got rc=$s11u2_st"
+    fail=$((fail + 1))
+  fi
+}
+s11u2_cli_rc2 no-args serve
+s11u2_cli_rc2 both-modes serve --stdio --port 0
+s11u2_cli_rc2 port-high serve --port 70000
+s11u2_cli_rc2 port-alpha serve --port x
+s11u2_cli_rc2 dup-config serve --stdio --config docs/serve.example.json --config docs/serve.example.json
+s11u2_cli_rc2 missing-config serve --stdio --config "$tmp/no-such-serve-cfg.json"
+
+# S11 U3: discovery, OpenAPI, funding, ai-donate validator + embedded serve assets.
+s11u3_st=0
+build/disctool . test/disc-bad >"$tmp/disctool.out" 2>"$tmp/disctool.err" || s11u3_st=$?
+s11u3_line=$(awk 'NR==1{print}' "$tmp/disctool.out")
+if [ "$s11u3_st" -ne 0 ] || [ "$s11u3_line" != "discovery files: 5 valid / 17 bad refused" ]; then
+  echo "FAIL disctool: rc=$s11u3_st out=$s11u3_line err=$(head -n 1 "$tmp/disctool.err")"
+  fail=$((fail + 1))
+else
+  printf '%s\n' "$s11u3_line"
+fi
+
+s11u3_asset_ok=0
+s11u3_check_asset() {
+  s11u3_route="$1"
+  s11u3_file="$2"
+  s11u3_st=0
+  printf 'GET %s HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n' "$s11u3_route" | build/langc serve --stdio >"$tmp/asset.out" 2>"$tmp/asset.err" || s11u3_st=$?
+  s11u3_len=$(wc -c < "$s11u3_file" | tr -d ' ')
+  s11u3_cl=$(awk '/^Content-Length: /{gsub("\r",""); print $2; exit}' "$tmp/asset.out")
+  if [ "$s11u3_st" -ne 0 ] || ! rg -q '^HTTP/1\.1 200 OK' "$tmp/asset.out" || [ "$s11u3_cl" != "$s11u3_len" ]; then
+    echo "FAIL serve asset $s11u3_route: rc=$s11u3_st cl=$s11u3_cl want=$s11u3_len"
+    fail=$((fail + 1))
+    return
+  fi
+  if ! tail -c "$s11u3_len" "$tmp/asset.out" | cmp -s - "$s11u3_file"; then
+    echo "FAIL serve asset $s11u3_route: body differs from $s11u3_file"
+    fail=$((fail + 1))
+    return
+  fi
+  s11u3_asset_ok=$((s11u3_asset_ok + 1))
+}
+s11u3_check_asset /openapi.yaml docs/openapi.yaml
+s11u3_check_asset /llms.txt llms.txt
+s11u3_check_asset /.well-known/ai-donate.json .well-known/ai-donate.json
+if [ "$s11u3_asset_ok" -eq 3 ]; then
+  echo "serve assets: 3 routes byte-identical"
+fi
+
 # design/DESIGN.md keeps the USER request byte-exact, so the scan skips it.
 if rg -n -g '!design/DESIGN.md' '\x{2013}|\x{2014}' . >/dev/null; then
   echo "FAIL: an em-dash or en-dash is in the kit"

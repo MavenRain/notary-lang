@@ -1,14 +1,15 @@
 # notary-lang status
 
-The build implements slices S1 to S10 of `docs/PLAN.md` section 9. S9 (the
+The build implements slices S1 to S11 of `docs/PLAN.md` section 9, and
+milestone M0 is complete. S9 (the
 Governance target, the pure integer `NMOD` v1 engine, the deterministic
 genetic algorithm, the `GovProof` PLONKish circuit and the R4 `amend`
 transaction) is complete on 2026-12-07. S10 (the agent surface: `langc
 fmt`, `langc check --json`, the 3 new `query` forms, the stdio `langc mcp`
 server, `SKILL.md`, `AGENTS.md`, the README table and `docs/TOKENS.md`)
-is complete on 2026-12-08. Slice S11 (the discovery and funding files,
-the OpenAPI description, the x402 endpoint and the registry entry) is
-not started.
+is complete on 2026-12-08. S11 (the discovery and funding files, the
+OpenAPI description, the `langc serve` x402 endpoint and the registry
+entry) is complete on 2026-12-08.
 
 ## Implemented
 
@@ -200,11 +201,80 @@ not started.
   a gate row (28/28 killed, 0 survived). The 21 `check-clang` groups
   give 0 warnings, and `make check` and `fronttool` pass with 0
   failures (S10).
+- The HTTP server (`src/serve.h`, `src/serve.c`): `langc [--kit] [--db
+  PATH] serve (--stdio | --port N) [--config FILE]`. `--stdio` uses
+  stdin and stdout. `--port N` binds `127.0.0.1:N` only, and `N` = 0
+  gives an ephemeral port. The server accepts one connection at a time,
+  replies with `Connection: close` and gives 408 after a read deadline
+  of 5 s. It has no TLS, no threads and no fork, and it ignores
+  `SIGPIPE`. The limits fail closed: only `GET` and `POST` (405 with
+  `Allow`), only `HTTP/1.1` and `HTTP/1.0` (505), a request line of at
+  most 2048 bytes (414), at most 32 headers in a header block of at most
+  8192 bytes (431), no `Transfer-Encoding` (400), one valid decimal
+  `Content-Length` for each `POST` (400), a body of at most 1 MiB (413),
+  a JSON depth of 32 and a 64 MiB arena for each request. An unknown
+  path or a query string gives 404 (S11).
+- The 3 free `GET` routes come from assets that the build embeds
+  (`gen/embed_assets.c` writes `build/serve_assets.c`): `/openapi.yaml`
+  (`application/yaml`), `/llms.txt` (`text/plain; charset=utf-8`) and
+  `/.well-known/ai-donate.json` (`application/json`) (S11).
+- The 3 paid `POST` routes: `/v1/check-circuit` (price `"50000"` atomic
+  units, 0.05 USD; `circuit_lower_program` and `cir_check`),
+  `/v1/query-laws` (`"10000"`, 0.01 USD; `query_run_env`) and
+  `/v1/verify-record-proof` (`"20000"`, 0.02 USD;
+  `mmr_verify_inclusion` and `mmr_verify_consistency`, with a proof path
+  limit of 64). In M0 each paid route fails closed with `402 Payment
+  Required`. The server makes no facilitator call and no network call,
+  also when the config has `"placeholder": false` (S11).
+- The x402 v2 wire format (`src/x402.h`, `src/x402.c`): the
+  `PAYMENT-REQUIRED` header is the strict RFC 4648 base64 text of the
+  JSON body, and the body is the same JSON (`x402Version` 2, `scheme`
+  `exact`, `network` `eip155:84532`, `asset`
+  `0x036CbD53842c5426634e7929541eC2318f3dCF7e`, `payTo` the zero
+  address, `maxTimeoutSeconds` 60 and `extra.placeholder` true). The
+  server validates a `PAYMENT-SIGNATURE` header through a ladder of 8
+  statuses and all 6 `accepted` fields. A v1 `X-PAYMENT` header gets a
+  hint to use v2, and a duplicate `PAYMENT-SIGNATURE` header gives 400
+  (S11).
+- The server config (`docs/serve.example.json`): `--config FILE` goes
+  through `src/jsonin.c`. `SERVE_CONFIG` (exit 2) refuses an unknown
+  key, a missing or wrong `schema`, an empty `facilitator`, a price with
+  a leading zero and an invalid CAIP-2 or hex value. With no `--config`,
+  the defaults are the placeholder values of `docs/serve.example.json`
+  (S11).
+- The discovery and funding files: `server.json` (MCP registry schema
+  `2025-12-11`, name `io.github.MavenRain/notary-lang`, `version` `s10`,
+  the stdio metadata in `_meta`), `docs/openapi.yaml` (OpenAPI `3.1.0`
+  as a JSON text, which is valid YAML 1.2; the 3 free and 3 paid routes
+  with the 402 response, the headers and the schemas), `llms.txt` (each
+  link names a file of the repository; a placeholder notice and an x402
+  notice), `funding.json` (schema `v1.1.1`, a placeholder entity,
+  `licenses` `spdx:MIT` and `spdx:Apache-2.0`, placeholder channels and
+  plans) and `.well-known/ai-donate.json` (`version` 1, `placeholder`
+  true, `policy.agents` `welcome`). The repository has no
+  `.github/FUNDING.yml`: the account file `MavenRain/.github/FUNDING.yml`
+  stays the one sponsor channel for humans (ruling Q-S11-3) (S11).
+- The S11 tools (TinyCC): `build/servetool` (`test/servetool.c`) and
+  `build/disctool` (`test/disctool.c`, with the 17 negative fixtures of
+  `test/disc-bad/`). The `build` target makes 22 binaries: `langc` and
+  21 TinyCC tools (S11).
+- The S11 gate rows: `serve http: 3 free / 3 paid-402 / 20 limit
+  checks`, `serve x402: 48 wire checks / 26 tool handler checks`, `serve
+  loopback: 7 socket checks`, `discovery files: 5 valid / 17 bad
+  refused` and `serve assets: 3 routes byte-identical`. The S11 source
+  audit fixed its findings, each with a test: a guard for `now_ms() <
+  0`, the refusal of an empty `facilitator`, the `DEF_NOTE` drift, the
+  `funding.json` license array (with negative fixture 17), 7 fixes of
+  `disctool` and 3 fixes of `servetool`. Each of the 37 mutants of the
+  S11 kill suite fails a gate row (37/37 killed, 0 survived). The 23
+  `check-clang` groups give 0 warnings, and `make check` and `fronttool`
+  pass with 0 failures (S11).
 
 ## Remaining M0 work
 
-1. S11: the discovery and funding files, the OpenAPI description, the
-   x402 endpoint and the registry entry.
+None. Slices S1 to S11 are complete. The S11 files and `langc serve`
+keep placeholder values (the zero `payTo` address, the placeholder
+funding entity) until the USER gives the real values (ruling Q-S11-1).
 
 ## Known limits
 
@@ -341,6 +411,29 @@ are not USER rulings, and the USER can overrule each one.
   with `u64Add` and `u64Div`, and the guest `Log Sha256`, because guest
   mode refuses `Nat` and `state` with `REFUSE_KIT`.
 
+## Open S11 items (non-USER decisions)
+
+- D-U3-1: `docs/openapi.yaml` is a JSON text, which is valid YAML 1.2,
+  so `build/disctool` reads it with `jsonin_parse`.
+- D-U3-2: `server.json` has no `packages[]` because no registry holds a
+  `langc` package. The stdio `langc mcp` metadata is in `_meta`
+  (`io.modelcontextprotocol.registry/publisher-provided`), and `version`
+  is `s10`, which is not a semantic version.
+- D-U3-3: the free routes keep the content types of the first server
+  build (`application/yaml`, `text/plain; charset=utf-8` and
+  `application/json`). The S11 plan named `application/yaml;
+  charset=utf-8`, `text/markdown; charset=utf-8` and `application/json;
+  charset=utf-8`.
+- D-U3-4: `funding.json` has an empty `entity.email` and the value
+  `other` for `entity.type` and `entity.role`, because the entity is a
+  placeholder. A validator that checks the email format can refuse the
+  empty string.
+- D-U4-1: `langc serve` replies 402 on each paid route in M0, also when
+  the config has `"placeholder": false`. M0 has no facilitator call.
+- D-U5-1: the S11 kill suite has no mutant of the `--port` parser in
+  `src/main.c`, because an accepted port starts the blocking accept
+  loop and a gate row would not return.
+
 ## Internal boundaries
 
 `src/front/` holds the lexer, the parser, the checker (`check.c`), the
@@ -401,6 +494,16 @@ byte, and `test/toktool.c` counts the files of `test/tokens/` and
 verifies the table of `docs/TOKENS.md`. `test/gate.sh` also checks the
 fmt fixed point, fmt hash invariance, check json, query s10, mcp, skill
 examples and tokens tables.
+`src/serve.h` and `src/serve.c` hold the HTTP server, and `src/x402.h`
+and `src/x402.c` hold the x402 v2 wire format. `gen/embed_assets.c`
+writes `build/serve_assets.c` from `docs/openapi.yaml`, `llms.txt` and
+`.well-known/ai-donate.json` (`gen/embed.c` does not change).
+`test/servetool.c` drives `langc serve` over stdin and stdout and over
+a `127.0.0.1` socket, and it calls the 3 paid tool handlers directly.
+`test/disctool.c` validates the 5 discovery and funding files and
+refuses the 17 files of `test/disc-bad/`. `test/gate.sh` also checks
+the serve http, serve x402, serve loopback, discovery files and serve
+assets tables.
 `test/gate.sh` checks the example, parse, check, eval, ir, wasm, c99, ub,
 ubsan, native, esm, riscv, differential and db tables, and the S4 refusal on
 each target (`test/ir/s4-op.lang`). A program cannot use `Nat` arithmetic in guest

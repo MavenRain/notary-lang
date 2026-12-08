@@ -409,6 +409,41 @@ question.
 The last 4 rows of the table are not S10 work. S11 has the registry
 entry, the OpenAPI description, the x402 endpoint and the funding files.
 
+S11 rulings. RULED 2026-12-08 (USER): the recommended answer for each
+question.
+
+- Q-S11-0 (the pin). S11 builds on commit `215253e` (tree
+  `679ed2bdf0aa`). The S11 documents session fact-checks each document
+  that describes the Sigma print form. The `fmt` change of that commit
+  gets no added audit.
+- Q-S11-1 (the values). Per Q-S1-14 (a): a placeholder payee,
+  facilitator, entity and prices, each marked as not real. The account
+  file `MavenRain/.github/FUNDING.yml` stays the channel for humans.
+- Q-S11-2 (`langc serve`). `--stdio` and `--port N` on `127.0.0.1` only,
+  an optional `--config FILE`, `Connection: close`, no TLS, no threads
+  and no fork. The x402 v2 wire format (a `PAYMENT-REQUIRED` base64 JSON
+  header and the same JSON body, scheme `exact`, CAIP-2 `eip155:84532`,
+  amounts in atomic units) in placeholder mode: no facilitator call, no
+  network, and 402 on each paid route. The free routes are `GET
+  /openapi.yaml`, `/llms.txt` and `/.well-known/ai-donate.json`. The
+  paid routes are `POST /v1/check-circuit` (0.05 USD), `/v1/query-laws`
+  (0.01 USD) and `/v1/verify-record-proof` (0.02 USD), and
+  `build/servetool` tests each tool handler directly. The HTTP/1.1
+  limits are a request line of 2048 bytes, a header block of 8192 bytes,
+  32 headers and a body of 1 MiB. `build/servetool` is a TinyCC loopback
+  verifier (no `curl`).
+- Q-S11-3 (the files). `server.json` (schema `2025-12-11`),
+  `docs/openapi.yaml` (OpenAPI `3.1.0` with the 402 responses and the
+  `PAYMENT-REQUIRED` and `PAYMENT-RESPONSE` headers), `llms.txt`,
+  `funding.json` (schema `v1.1.1`) and `.well-known/ai-donate.json`,
+  each with placeholder values. The repository has no
+  `.github/FUNDING.yml`. A TinyCC C99 validator checks the 5 files
+  offline in `test/gate.sh` (no Python, no node, no network).
+- Q-S11-4 (the plan). A build of 5 units with an M0 close in 2 sessions:
+  the server, the files, a source audit, a mutant kill suite (at least
+  24 mutants, 0 survivors) and the close (the documents, then the full
+  gate).
+
 ## 9. Slices
 
 | Slice | Deliverable | Gate row |
@@ -425,7 +460,8 @@ entry, the OpenAPI description, the x402 endpoint and the funding files.
 | S10 | `fmt`, `check --json`, `query`, `mcp`, `SKILL.md`, `AGENTS.md`, the README table, `docs/TOKENS.md` | `fmt` fixed point; MCP calls answer; the token table is reproducible |
 | S11 | Discovery and funding files, the OpenAPI description, the x402 endpoint, the registry entry | the 402 response carries the price; the files validate |
 
-Status 2026-12-08: slices S1 to S10 are complete (`SPEC.md` section 10).
+Status 2026-12-08: slices S1 to S11 are complete, and milestone M0 is
+complete (`SPEC.md` section 10).
 S9 closed Q-S9-1 with a measured single-proof bound within `k <= 16`:
 `D_in 64`, `H 29`, `pop 32` gives 63,429 rows (at most 65,530), and `H
 30` gives 65,605 rows and a `GOV_PROOF` refusal. The S9 gate rows: 60
@@ -445,8 +481,22 @@ calls, 22 error checks), 5 skill examples and a token table of 4 tasks
 x 3 languages with 0 drift. The S10 source audit fixed 12 findings, and
 the kill suite killed 28 of 28 mutants. The S10 decisions that are not
 USER rulings (D-U2-1, D-U2-2, D-U3-1 to D-U3-5 and D-U4-1 to D-U4-4)
-are in `docs/STATUS.md`. No question of section 10 belongs to S10. S11
-is next.
+are in `docs/STATUS.md`. No question of section 10 belongs to S10.
+
+S11 closed Q-S11-0 to Q-S11-4 (section 8) and built the paid endpoint
+and the funding files of Q-S1-14 with placeholder values. The S11 gate
+rows: 3 free routes, 3 paid routes that reply 402 and 20 limit checks
+(`serve http`), 48 wire checks and 26 tool handler checks (`serve
+x402`), 7 socket checks on `127.0.0.1` (`serve loopback`), 5 valid
+discovery and funding files with 17 bad files refused (`discovery
+files`) and 3 routes that are byte-identical to their files (`serve
+assets`). The Q-S11-0 fact-check found no document that disagrees with
+the printer: an atomic Sigma body prints as `Sigma (x : A) B`, and a
+non-atomic body in a full-term position prints as `(x : A) * B`. The
+S11 source audit fixed its findings, and the kill suite killed 37 of 37
+mutants. The S11 decisions that are not USER rulings (D-U3-1 to D-U3-4,
+D-U4-1 and D-U5-1) are in `docs/STATUS.md`. Each question of section 10
+is ruled, and no question stays open for M0.
 
 ## 10. Open questions (later slices)
 

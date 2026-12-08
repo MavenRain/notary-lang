@@ -8,7 +8,8 @@ One C99 program, `build/langc`, holds the parser, the checker, the
 evaluator, the lowering to a first-order IR, the 5 run target writers,
 the circuit, FHE and MPC printers, and the Governance bundle target and
 R4 `amend` driver (S9). It also holds the canonical formatter, the JSON
-diagnostic writer, the JSON reader and the stdio MCP server (S10).
+diagnostic writer, the JSON reader and the stdio MCP server (S10), and
+the HTTP/1.1 `serve` server with x402 v2 placeholder mode (S11).
 `$(CC)` links it with libtcc; TinyCC builds the other tools.
 
 ## Files
@@ -72,6 +73,13 @@ targets, its FHE and MPC targets, and its Governance target:
   `examples/skill/g1.lang` to `g5.lang`, `test/tokens/` (4 tasks, each
   as `.lang`, `.py` and `.rs`), `SKILL.md`, `AGENTS.md`,
   `docs/CHECK-JSON.md` and `docs/TOKENS.md`
+- the S11 server, discovery and funding files, tools and fixtures:
+  `src/serve.h`, `src/serve.c`, `src/x402.h`, `src/x402.c`,
+  `gen/embed_assets.c` (`build/serve_assets.c`),
+  `docs/serve.example.json`, `server.json`, `docs/openapi.yaml`,
+  `llms.txt`, `funding.json`, `.well-known/ai-donate.json`,
+  `test/servetool.c`, `test/disctool.c` and `test/disc-bad/` (17
+  negative fixtures)
 - the differential files: `test/grid.awk`, `test/run-wasm.mjs` and
   `test/run-esm.mjs`. They run in the gate (see "Gate").
 - the build and gate files: `Makefile`, `test/gate.sh` and `PIN`
@@ -89,16 +97,20 @@ make check-clang
 ```
 
 `build` runs `tcc -run gen/embed.c` to copy `domain/domain.lang` into
-`build/domain.c`. Then it builds `build/probe/sqlite3-cc.o` with `$(CC)`
-and links `build/langc` with `$(CC)` against `build/probe/sqlite3-cc.o`
-and `$(TCC_HOME)/lib/libtcc.a` (with `-DTCC_LIB_DIR` in `TCC_FLAGS`,
-because `libtcc.a` is Mach-O and a TinyCC link fails). The 20 tools
-`fronttool`, `pathtool`, `notraptool`, `ubtool`, `esmtool`, `dbtool`,
-`sattool`, `cirtool`, `fhetool`, `mpctool`, `s7checktool`, `rvtool`,
-`rvchecktool`, `govchecktool`, `govtool`, `fmttool`, `mcptool`,
-`skilltool`, `toktool` and `sqlite-probe` stay on
-`$(TCC)`. The domain is part of the executable.
-`check-clang` compiles the same sources with
+`build/domain.c` and `tcc -run gen/embed_assets.c` to embed
+`docs/openapi.yaml`, `llms.txt` and `.well-known/ai-donate.json` into
+`build/serve_assets.c`. Then it builds `build/probe/sqlite3-cc.o` with
+`$(CC)` and links `build/langc` with `$(CC)` against
+`build/probe/sqlite3-cc.o` and `$(TCC_HOME)/lib/libtcc.a` (with
+`-DTCC_LIB_DIR` in `TCC_FLAGS`, because `libtcc.a` is Mach-O and a
+TinyCC link fails). The 21 TinyCC build tools (`fronttool`, `pathtool`,
+`notraptool`, `ubtool`, `esmtool`, `dbtool`, `sattool`, `cirtool`,
+`fhetool`, `mpctool`, `s7checktool`, `rvtool`, `rvchecktool`,
+`govchecktool`, `govtool`, `fmttool`, `mcptool`, `skilltool`, `toktool`,
+`servetool` and `disctool`, giving 22 binaries in `build` with `langc`)
+and `sqlite-probe` stay on `$(TCC)`. The domain and the 3 free
+discovery assets are part of the executable.
+`check-clang` compiles the same sources across 23 passes with
 `cc -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only`.
 `check` does both steps, then runs `test/gate.sh`.
 The gate needs `cc`, `clang`, `node`, `wasm-validate`, `wasm-objdump`
@@ -147,6 +159,7 @@ build/langc [--db PATH] --model PATH --scorer PATH amend PROG
 build/langc fmt [--check] PROG
 build/langc [--kit] check --json PROG
 build/langc [--kit] [--db PATH] mcp
+build/langc [--kit] [--db PATH] serve (--stdio | --port N) [--config FILE]
 ```
 
 `add`, `export`, `rename`, `query` and `amend` use the codebase database
@@ -173,6 +186,30 @@ The S10 agent verbs:
   each request. The JSON reader is strict RFC 8259 with a depth limit of
   32. The server does not create a database that is missing, and a
   broken pipe gives exit 2.
+
+The S11 server verb:
+
+- `serve (--stdio | --port N) [--config FILE]` runs the HTTP/1.1 server
+  on stdin and stdout or on `127.0.0.1:N` (`N` = 0 gives an ephemeral
+  port; sequential accept, `Connection: close`, 5 s read deadline ->
+  408, no TLS, no threads, no fork, `SIGPIPE` ignored). Fail-closed
+  limits: `GET` and `POST` only (405 with `Allow`), `HTTP/1.1` and
+  `HTTP/1.0` only (505), request line at most 2048 bytes (414), at most
+  32 headers in at most 8192 bytes (431), no `Transfer-Encoding` (400),
+  one valid decimal `Content-Length` on `POST` (400), body at most
+  1 MiB (413), JSON depth 32, 64 MiB arena per request, and 404 on an
+  unknown path or query string. `--config FILE` is parsed with
+  `src/jsonin.c` (`SERVE_CONFIG`, exit 2 on invalid input); absent
+  `--config` uses the placeholder defaults of `docs/serve.example.json`.
+  The 3 free `GET` routes serve the embedded assets `/openapi.yaml`
+  (`application/yaml`), `/llms.txt` (`text/plain; charset=utf-8`) and
+  `/.well-known/ai-donate.json` (`application/json`). The 3 paid `POST`
+  routes (`/v1/check-circuit`, `/v1/query-laws`,
+  `/v1/verify-record-proof`) fail closed with `402 Payment Required` and
+  x402 v2 placeholder headers (`PAYMENT-REQUIRED` base64 JSON and the
+  same JSON body; no facilitator call and no network call in M0, also
+  when the config sets `"placeholder": false`).
+
 `--model PATH` and `--scorer PATH` are global options. `build --gov OUT`
 and `amend` require both flags; omitting either gives `USAGE` (exit 2).
 Passing `--model` or `--scorer` to any other command or build target
@@ -439,6 +476,11 @@ how to replace the sample domain.
 | `mcp: 43 requests / 21 tool calls / 22 error checks` | `build/mcptool` drives `langc mcp` over stdin and stdout (the gate also checks the 16 MiB limit of query output) |
 | `skill examples: 5 checked` | `build/skilltool` checks `SKILL.md` against `examples/skill/g1.lang` to `g5.lang` byte for byte, with 8 negative checks |
 | `tokens: 4 tasks x 3 langs verified (0 drift)` | `langc check` and `langc fmt --check` pass on the 4 `.lang` tasks, and `build/toktool --verify` checks the 12 files of `test/tokens/` against `docs/TOKENS.md`, with 5 negative checks and the checks of rules 1 to 7 |
+| `serve http: 3 free / 3 paid-402 / 20 limit checks` | `build/servetool` drives `langc serve --stdio` on the 3 free `GET` routes, the 3 paid `POST` routes (402 in M0) and 20 fail-closed HTTP/1.1 limit checks |
+| `serve x402: 48 wire checks / 26 tool handler checks` | `build/servetool` checks the x402 v2 `PAYMENT-REQUIRED` header and body, the 8-status `PAYMENT-SIGNATURE` ladder, v1 `X-PAYMENT` hints, duplicate header refusal and direct calls to all 3 paid tool handlers |
+| `serve loopback: 7 socket checks` | `build/servetool` drives `langc serve --port 0` over `127.0.0.1` loopback (sequential accept, `Connection: close`, 408 read timeout, no `curl`) |
+| `discovery files: 5 valid / 17 bad refused` | `build/disctool` validates `server.json`, `docs/openapi.yaml`, `llms.txt`, `funding.json` and `.well-known/ai-donate.json` offline and refuses all 17 negative fixtures in `test/disc-bad/` |
+| `serve assets: 3 routes byte-identical` | `langc serve --stdio` serves `/openapi.yaml`, `/llms.txt` and `/.well-known/ai-donate.json` byte for byte equal to their source files in the repository |
 | `gate: 0 failures` | the sum of all failures of `test/gate.sh` |
 | `review regressions: passed` | `test/review.sh` passes |
 | `domain regressions: passed` | `build/fronttool` (the domain declaration rows) passes |

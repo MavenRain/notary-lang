@@ -383,3 +383,59 @@ U5 mutation testing (`notary-lang-work/s10/u5-mutants.md`,
 `notary-lang-work/s10/u5-results.txt`) tested 28 source mutants across
 10 S10 files. Each of the 28 mutants turns a gate row red (28/28
 KILLED, 0 SURVIVED).
+
+The S11 server, discovery and funding surface adds `src/serve.h`,
+`src/serve.c`, `src/x402.h`, `src/x402.c`, `CMD_SERVE` in `src/main.c`,
+`gen/embed_assets.c` (`build/serve_assets.c`), `docs/serve.example.json`,
+`server.json`, `docs/openapi.yaml`, `llms.txt`, `funding.json`,
+`.well-known/ai-donate.json`, `test/servetool.c`, `test/disctool.c` and
+the 17 negative fixtures of `test/disc-bad/`. The base commit is
+`215253e` (tree `679ed2bdf0aa`). The 23 `check-clang` groups give 0
+warnings, and the `build` target makes 22 binaries (`langc` and 21
+TinyCC tools). They check:
+- HTTP server: `serve http: 3 free / 3 paid-402 / 20 limit checks`.
+  `build/servetool` checks the 3 free `GET` routes, the 3 paid `POST`
+  routes (fail closed with `402 Payment Required` in M0 placeholder
+  mode, even with `"placeholder": false`), and 20 HTTP/1.1 fail-closed
+  limit checks (`405`, `505`, `414`, `431`, `Transfer-Encoding`,
+  `Content-Length`, `413`, `404` on unknown path or query string,
+  `SERVE_CONFIG` exit 2).
+  Two C regression checks keep the stdin pipe open after a complete
+  `GET` or `POST` request and require a response before EOF. They
+  catch a buffered read that waits to fill the header buffer.
+- x402 v2 wire format and tool handlers: `serve x402: 48 wire checks /
+  26 tool handler checks`. `build/servetool` verifies the
+  `PAYMENT-REQUIRED` base64 header and matching JSON body, the 8-status
+  `PAYMENT-SIGNATURE` ladder and all 6 `accepted` fields, the v1
+  `X-PAYMENT` v2 hint, duplicate `PAYMENT-SIGNATURE` refusal (400), and
+  direct calls to all 3 paid tool handlers (`/v1/check-circuit`,
+  `/v1/query-laws`, `/v1/verify-record-proof`).
+- Loopback server: `serve loopback: 7 socket checks`. `build/servetool`
+  tests `langc serve --port 0` on `127.0.0.1` (sequential accept,
+  `Connection: close`, 5 s read deadline giving 408, no `curl`).
+- Discovery and funding files: `discovery files: 5 valid / 17 bad
+  refused`. `build/disctool` validates `server.json` (`2025-12-11`),
+  `docs/openapi.yaml` (OpenAPI `3.1.0`), `llms.txt`, `funding.json`
+  (`v1.1.1`) and `.well-known/ai-donate.json` offline and refuses all
+  17 negative fixtures in `test/disc-bad/`.
+- Embedded assets: `serve assets: 3 routes byte-identical`. The 3 free
+  `GET` routes match `docs/openapi.yaml`, `llms.txt` and
+  `.well-known/ai-donate.json` byte for byte.
+- U4 source audit (`notary-lang-work/s11/u4-audit.md`): a full source
+  audit of all S11 code, discovery files, generator and validators. All
+  findings are fixed with tests: the `now_ms() < 0` guard, refusal of
+  an empty `facilitator`, the `DEF_NOTE` drift, splitting the
+  `funding.json` SPDX license array (`spdx:MIT` and `spdx:Apache-2.0`)
+  with negative fixture 17, 7 fixes in `test/disctool.c` and 3 fixes in
+  `test/servetool.c`.
+
+U5 mutation testing (`notary-lang-work/s11/u5-mutants.md`,
+`notary-lang-work/s11/u5-results.txt`) tested 37 source mutants across
+`src/serve.h`, `src/serve.c`, `src/x402.c`, `src/main.c` serve dispatch
+and `test/disctool.c`. Pass 1 exposed 5 gaps (`M13`, `M21`, `M23`,
+`M24` and `M28`), which were closed by raising `test/servetool.c` from
+42 to 48 wire checks and strengthening `dup-config` in `test/gate.sh`
+(real config paths with `</dev/null`). Pass 2 killed all 37 mutants
+(37/37 KILLED, 0 SURVIVED, 0 NOBUILD, 0 BADSPEC). The full gate
+(`notary-lang-work/S11-gate.log`, 108 lines) passed with `FAIL=0`,
+`review`/`domain`/`path` regressions passed, and `fronttool` exited 0.

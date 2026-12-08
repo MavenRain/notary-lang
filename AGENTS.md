@@ -2,7 +2,7 @@
 
 notary-lang is a total domain-specific language for an off-chain, append-only public record of content hashes, with ZK, FHE, MPC, and governance. A codebase is one SQLite file (`notary.db` by default) of hash-keyed checked definitions; names point to hashes.
 
-Status: slices S1 to S10 surfaces are built (compiler, SQLite codebase, 10 build targets, governance, `fmt`, `check --json`, `query`, `mcp`, `SKILL.md`, and `docs/TOKENS.md`).
+Status: milestone M0 complete (slices S1 to S11: compiler, SQLite codebase, 10 build targets, governance, `fmt`, `check --json`, `query`, `mcp`, `serve`, discovery and funding files, `SKILL.md`, and `docs/TOKENS.md`).
 
 ## When to use
 
@@ -25,6 +25,7 @@ Prefer database queries over scanning exported text:
   - `name NAME`, `hash HEX`, `refs HEX`, `dependents HEX`, `history NAME`, `callers HEX`, `type HEX`, `find-by-signature HEX_OR_TYPE`.
 - `langc [--kit] [--db PATH] mcp` serves JSON-RPC over stdio with 7 tools:
   - `check`, `fmt`, `query`, `callers`, `dependents`, `type`, `find_by_signature`.
+- `langc [--kit] [--db PATH] serve (--stdio | --port N) [--config FILE]` serves HTTP/1.1 on stdio or `127.0.0.1:N` (`docs/serve.example.json`): 3 free `GET` discovery routes (`/openapi.yaml`, `/llms.txt`, `/.well-known/ai-donate.json`) and 3 paid `POST` routes (`/v1/check-circuit`, `/v1/query-laws`, `/v1/verify-record-proof`) that fail closed with `402 Payment Required` in x402 v2 placeholder mode (no facilitator call, no real payment in M0).
 - Other codebase verbs: `add PROG`, `export DIR`, `rename OLD NEW`.
 
 ## Build targets and Governance
@@ -43,4 +44,6 @@ Governance amendment: `langc [--kit] [--db PATH] --model PATH --scorer PATH amen
 - Agent guide and 5 checked examples: `SKILL.md` (`examples/skill/g1.lang`..`g5.lang`).
 - Structured diagnostic schema: `docs/CHECK-JSON.md`.
 - Token efficiency comparison: `docs/TOKENS.md`.
+- Discovery and funding files (placeholder values in M0): `server.json` (MCP registry `2025-12-11`), `docs/openapi.yaml` (OpenAPI `3.1.0`), `llms.txt`, `funding.json` (`v1.1.1`), and `.well-known/ai-donate.json`. Human sponsorship uses the account-wide `MavenRain/.github/FUNDING.yml` (no repo `.github/FUNDING.yml`); agent payments use x402 v2 placeholder headers and fail closed with 402.
+- Server and discovery verifiers: `build/servetool` (HTTP/1.1, loopback, x402, handlers) and `build/disctool` (5 valid files, 17 bad fixtures in `test/disc-bad/`).
 - Full verification gate: `make check`.

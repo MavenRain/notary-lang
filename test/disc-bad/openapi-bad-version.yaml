@@ -1,0 +1,624 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "notary-lang langc serve",
+    "version": "s10",
+    "summary": "HTTP and x402 v2 verification server for notary-lang.",
+    "description": "This API serves free discovery files and paid x402 v2 verification routes for notary-lang. All payment values in this repository are placeholders and are not real. Do not send funds to any address in this document.",
+    "license": {
+      "name": "MIT OR Apache-2.0",
+      "identifier": "MIT OR Apache-2.0"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://example.invalid",
+      "description": "Placeholder base URL. Replace this URL before a live deployment."
+    }
+  ],
+  "paths": {
+    "/openapi.yaml": {
+      "get": {
+        "operationId": "getOpenApi",
+        "summary": "Return the OpenAPI 3.1.0 document.",
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1.0 document.",
+            "content": {
+              "application/yaml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/llms.txt": {
+      "get": {
+        "operationId": "getLlmsTxt",
+        "summary": "Return the llms.txt discovery index.",
+        "responses": {
+          "200": {
+            "description": "Discovery index for language models and agents.",
+            "content": {
+              "text/plain; charset=utf-8": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/.well-known/ai-donate.json": {
+      "get": {
+        "operationId": "getAiDonate",
+        "summary": "Return the AI agent payment and donation metadata.",
+        "responses": {
+          "200": {
+            "description": "Agent donation and x402 placeholder metadata.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/check-circuit": {
+      "post": {
+        "operationId": "checkCircuit",
+        "summary": "Check a notary-lang program in PLONKish or AIR mode.",
+        "description": "Compile and check a notary-lang circuit program. Placeholder mode never returns 200 and always returns 402.",
+        "x-x402": {
+          "x402Version": 2,
+          "scheme": "exact",
+          "network": "eip155:84532",
+          "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+          "payTo": "0x0000000000000000000000000000000000000000",
+          "amount": "50000",
+          "usd": "0.05",
+          "maxTimeoutSeconds": 60,
+          "placeholder": true
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PaymentSignature"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckCircuitRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Circuit check verdict. Placeholder mode never returns 200.",
+            "headers": {
+              "PAYMENT-RESPONSE": {
+                "$ref": "#/components/headers/PAYMENT-RESPONSE"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckCircuitResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/query-laws": {
+      "post": {
+        "operationId": "queryLaws",
+        "summary": "Run a read-only query against the notary-lang database.",
+        "description": "Run a read-only query form against the SQLite codebase database. Placeholder mode never returns 200 and always returns 402.",
+        "x-x402": {
+          "x402Version": 2,
+          "scheme": "exact",
+          "network": "eip155:84532",
+          "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+          "payTo": "0x0000000000000000000000000000000000000000",
+          "amount": "10000",
+          "usd": "0.01",
+          "maxTimeoutSeconds": 60,
+          "placeholder": true
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PaymentSignature"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueryLawsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Read-only query output. Placeholder mode never returns 200.",
+            "headers": {
+              "PAYMENT-RESPONSE": {
+                "$ref": "#/components/headers/PAYMENT-RESPONSE"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryLawsResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/verify-record-proof": {
+      "post": {
+        "operationId": "verifyRecordProof",
+        "summary": "Verify an RFC 9162 inclusion or consistency proof.",
+        "description": "Verify a SHA-256 or Poseidon2 record proof. Placeholder mode never returns 200 and always returns 402.",
+        "x-x402": {
+          "x402Version": 2,
+          "scheme": "exact",
+          "network": "eip155:84532",
+          "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+          "payTo": "0x0000000000000000000000000000000000000000",
+          "amount": "20000",
+          "usd": "0.02",
+          "maxTimeoutSeconds": 60,
+          "placeholder": true
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/PaymentSignature"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyRecordProofRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Proof verification verdict. Placeholder mode never returns 200.",
+            "headers": {
+              "PAYMENT-RESPONSE": {
+                "$ref": "#/components/headers/PAYMENT-RESPONSE"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyRecordProofResponse"
+                }
+              }
+            }
+          },
+          "402": {
+            "$ref": "#/components/responses/PaymentRequired"
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "headers": {
+      "PAYMENT-REQUIRED": {
+        "description": "Base64-encoded JSON PaymentRequired object for x402 v2.",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "byte"
+        }
+      },
+      "PAYMENT-RESPONSE": {
+        "description": "Base64-encoded JSON SettlementResponse object for x402 v2.",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "byte"
+        }
+      }
+    },
+    "parameters": {
+      "PaymentSignature": {
+        "name": "PAYMENT-SIGNATURE",
+        "in": "header",
+        "required": false,
+        "description": "Base64-encoded JSON PaymentPayload object for x402 v2.",
+        "schema": {
+          "type": "string",
+          "format": "byte"
+        }
+      }
+    },
+    "responses": {
+      "PaymentRequired": {
+        "description": "Payment required under x402 v2. Placeholder mode always returns 402.",
+        "headers": {
+          "PAYMENT-REQUIRED": {
+            "$ref": "#/components/headers/PAYMENT-REQUIRED"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PaymentRequired"
+            }
+          }
+        }
+      },
+      "Error": {
+        "description": "Invalid request or size limit error.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "PaymentRequired": {
+        "type": "object",
+        "required": [
+          "x402Version",
+          "accepts"
+        ],
+        "properties": {
+          "x402Version": {
+            "type": "integer",
+            "const": 2
+          },
+          "error": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "object",
+            "required": [
+              "url",
+              "description",
+              "mimeType"
+            ],
+            "properties": {
+              "url": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "mimeType": {
+                "type": "string"
+              }
+            }
+          },
+          "accepts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentRequirements"
+            }
+          }
+        }
+      },
+      "PaymentRequirements": {
+        "type": "object",
+        "required": [
+          "scheme",
+          "network",
+          "amount",
+          "asset",
+          "payTo",
+          "maxTimeoutSeconds"
+        ],
+        "properties": {
+          "scheme": {
+            "type": "string",
+            "const": "exact"
+          },
+          "network": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string"
+          },
+          "asset": {
+            "type": "string"
+          },
+          "payTo": {
+            "type": "string"
+          },
+          "maxTimeoutSeconds": {
+            "type": "integer",
+            "const": 60
+          },
+          "extra": {
+            "type": "object",
+            "properties": {
+              "placeholder": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "PaymentPayload": {
+        "type": "object",
+        "required": [
+          "x402Version",
+          "accepted",
+          "payload"
+        ],
+        "properties": {
+          "x402Version": {
+            "type": "integer",
+            "const": 2
+          },
+          "accepted": {
+            "$ref": "#/components/schemas/PaymentRequirements"
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      },
+      "SettlementResponse": {
+        "type": "object",
+        "required": [
+          "success",
+          "network"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "transaction": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string"
+          },
+          "payer": {
+            "type": "string"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          }
+        }
+      },
+      "CheckCircuitRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "mode"
+        ],
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "plonkish",
+              "air"
+            ]
+          }
+        }
+      },
+      "CheckCircuitResponse": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "circuits": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "QueryLawsRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "form",
+          "arg"
+        ],
+        "properties": {
+          "form": {
+            "type": "string",
+            "enum": [
+              "name",
+              "hash",
+              "refs",
+              "dependents",
+              "history",
+              "callers",
+              "type",
+              "find-by-signature"
+            ]
+          },
+          "arg": {
+            "type": "string"
+          }
+        }
+      },
+      "QueryLawsResponse": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "form": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "VerifyRecordProofRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "hash",
+          "kind",
+          "path"
+        ],
+        "properties": {
+          "hash": {
+            "type": "string",
+            "enum": [
+              "sha256",
+              "poseidon2"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "inclusion",
+              "consistency"
+            ]
+          },
+          "index": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string"
+          },
+          "leaf": {
+            "type": "string"
+          },
+          "old": {
+            "type": "string"
+          },
+          "new": {
+            "type": "string"
+          },
+          "root": {
+            "type": "string"
+          },
+          "root1": {
+            "type": "string"
+          },
+          "root2": {
+            "type": "string"
+          },
+          "path": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "VerifyRecordProofResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "kind",
+          "hash",
+          "valid"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "valid": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

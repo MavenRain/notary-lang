@@ -9,8 +9,9 @@ Each definition has the hash of its syntax tree as its key. Text files are
 an input format and an export view.
 
 It comes from lang-template with the tcc-wasm host (TinyCC). Status:
-slices S1 to S10 of `docs/PLAN.md` section 9 are complete
-(`docs/STATUS.md`). `langc build` writes Wasm, C99, a native executable,
+slices S1 to S11 of `docs/PLAN.md` section 9 are complete, and milestone
+M0 is complete (`docs/STATUS.md`). `langc build` writes Wasm, C99, a
+native executable,
 an ES module, a PLONKish circuit (`--plonkish`, BN254), an AIR
 (`--air`, Goldilocks), an FHE op graph (`--fhe`, TFHE), an MPC
 circuit (`--mpc`, SPDZ over BN254 or Goldilocks), a static RV64IM ELF64
@@ -86,6 +87,20 @@ pinned outputs for Governance.
   `test/skilltool.c` (`build/skilltool`) and `test/toktool.c`
   (`build/toktool`): the S10 formatter, MCP, skill parity, and token
   table verifiers (S10).
+- `src/serve.{h,c}`, `src/x402.{h,c}`, `gen/embed_assets.c`
+  (`build/serve_assets.c`) and `docs/serve.example.json`: the HTTP/1.1
+  `langc serve` server, x402 v2 placeholder mode, build-time embedded
+  discovery assets and placeholder config (S11).
+- `server.json`, `docs/openapi.yaml`, `llms.txt`, `funding.json` and
+  `.well-known/ai-donate.json`: the 5 discovery and funding files with
+  placeholder values (MCP registry `2025-12-11`, OpenAPI `3.1.0`,
+  `funding.json` `v1.1.1`; the account file
+  `MavenRain/.github/FUNDING.yml` stays the one sponsor channel for
+  humans) (S11).
+- `test/servetool.c` (`build/servetool`), `test/disctool.c`
+  (`build/disctool`) and `test/disc-bad/`: the S11 server loopback, x402
+  and tool-handler verifier, and the offline discovery-file validator
+  with 17 negative fixtures (S11).
 
 ## Codebase verbs
 
@@ -126,6 +141,13 @@ checked term and its type.
 - `langc [--kit] [--db PATH] mcp`: serves JSON-RPC over stdio with 7
   tools (`check`, `fmt`, `query`, `callers`, `dependents`, `type`,
   `find_by_signature`) against the compiler and database (S10).
+- `langc [--kit] [--db PATH] serve (--stdio | --port N) [--config FILE]`:
+  runs the HTTP/1.1 server on stdio or `127.0.0.1:N` (`N` = 0 ephemeral)
+  with 3 free `GET` discovery routes (`/openapi.yaml`, `/llms.txt`,
+  `/.well-known/ai-donate.json`) and 3 paid `POST` routes
+  (`/v1/check-circuit`, `/v1/query-laws`, `/v1/verify-record-proof`)
+  that fail closed with `402 Payment Required` and x402 v2 placeholder
+  headers (defaults match `docs/serve.example.json`, S11).
 
 A fault gives one line `{"fault":VERB,"hash":...,"name":...,"constraint":...}`
 and exit 1, and the database does not change. When a different process holds

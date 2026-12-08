@@ -218,6 +218,24 @@ compliance with disjoint transient arenas. All 16 tools stay on
 (42 of 42 killed, 0 survived). The S1 probe baseline stays as recorded
 below.
 
+Status 2026-12-08 (S10, S11; M0 complete): S10 closed Q-S10-1 to Q-S10-4
+with the agent surface (`langc fmt`, `langc check --json`, the 3 new
+`query` forms, stdio `langc mcp`, `SKILL.md`, `AGENTS.md`,
+`docs/TOKENS.md`, and 4 TinyCC tools; 28 of 28 S10 mutants killed;
+summary below). S11 closed Q-S11-0 to Q-S11-4 and `SPEC.md` O14,
+completing milestone M0 (slices S1 to S11): `langc serve` HTTP/1.1
+server (`--stdio`, `--port N` on `127.0.0.1`, optional `--config FILE`,
+x402 v2 placeholder mode, 3 free embedded `GET` routes and 3 paid
+`POST` routes failing closed with 402), the 5 discovery and funding
+files (`server.json`, `docs/openapi.yaml`, `llms.txt`, `funding.json`,
+`.well-known/ai-donate.json`; no repo `.github/FUNDING.yml`),
+`gen/embed_assets.c` -> `build/serve_assets.c`, and the TinyCC tools
+`build/servetool` and `build/disctool`. All 21 TinyCC build tools plus
+`sqlite-probe` stay on `$(TCC)` (22 binaries in `build` with `langc`,
+23 `check-clang` groups with 0 warnings). Each of the 37 mutants of the
+S11 kill suite fails a gate row (37 of 37 killed, 0 survived). The S1
+probe baseline stays as recorded below.
+
 1. A program is one file, and the driver takes one path (section 2). From
    S3 the unit is the codebase database (`docs/PLAN.md` section 3); `langc
    add FILE` keeps the one-file input form.
@@ -236,8 +254,9 @@ below.
    fit in one word, so `F` needs a form with more than one word (`SPEC.md`
    section 5).
 7. The usage has no `fmt`, `mcp` or `serve` verb (section 1). S3 added `add`,
-   `export`, `rename` and `query`. S10 added `fmt` and `mcp` (the S10
-   summary below). S11 has the other verbs.
+   `export`, `rename` and `query`, and S9 added `amend`. S10 added `fmt` and
+   `mcp` (the S10 summary below), and S11 added `serve` (the S11 summary
+   below).
 8. No output is JSON or a database (section 5). S10 added `check
    --json` (`docs/CHECK-JSON.md`). `probe/sqlite-probe.c` (`make probe-sqlite`) tests the build of the
    engine with TinyCC. SQLite 3.54.1 compiles in one tcc job (0.193 s,
@@ -264,3 +283,21 @@ capabilities, each in C99 on TinyCC with no new dependency:
 - Document verifiers: `build/skilltool` checks the 5 examples of
   `SKILL.md`, and `build/toktool` verifies the token table of
   `docs/TOKENS.md` with no network.
+
+## S11 server and discovery surface (2026-12-08)
+
+S11 completed milestone M0 in C99 on TinyCC with no new dependency:
+
+- HTTP/1.1 server: `langc [--kit] [--db PATH] serve (--stdio | --port N)
+  [--config FILE]` (`src/serve.c`, `src/x402.c`, `docs/serve.example.json`),
+  with fail-closed HTTP/1.1 limits, 3 free embedded `GET` routes
+  (`gen/embed_assets.c` -> `build/serve_assets.c`), and 3 paid `POST` routes
+  that fail closed with `402 Payment Required` and x402 v2 placeholder
+  headers.
+- Discovery and funding files (placeholder values in M0): `server.json`,
+  `docs/openapi.yaml`, `llms.txt`, `funding.json` and
+  `.well-known/ai-donate.json` (no repo `.github/FUNDING.yml`;
+  `MavenRain/.github/FUNDING.yml` stays the human sponsor channel).
+- Server and discovery verifiers: `build/servetool` (HTTP/1.1 limits, 48
+  x402 wire checks, 26 tool handler checks, 7 loopback socket checks) and
+  `build/disctool` (5 valid files and 17 bad fixtures in `test/disc-bad/`).

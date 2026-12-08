@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "placeholder": true,
+  "entity": {
+    "name": "Example Entity (placeholder, not a real recipient)",
+    "kind": "example"
+  },
+  "contact": {
+    "url": "https://example.invalid/contact"
+  },
+  "policy": {
+    "agents": "welcome",
+    "note": "AI agents can pay for verification calls through langc serve using x402 v2. All payment values below are placeholders and are not real. Do not send funds."
+  },
+  "channels": [
+    {
+      "kind": "x402",
+      "placeholder": true,
+      "x402Version": 2,
+      "scheme": "exact",
+      "network": "eip155:84532",
+      "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+      "payTo": "0x0000000000000000000000000000000000000000",
+      "endpoint": "https://example.invalid",
+      "facilitator": "https://facilitator.example.invalid",
+      "routes": [
+        {
+          "method": "POST",
+          "path": "/v1/check-circuit",
+          "amount": "50000",
+          "usd": "0.05"
+        },
+        {
+          "method": "POST",
+          "path": "/v1/query-laws",
+          "amount": "10000",
+          "usd": "0.01"
+        },
+        {
+          "method": "POST",
+          "path": "/v1/verify-record-proof",
+          "amount": "20000",
+          "usd": "0.02"
+        }
+      ],
+      "note": "Placeholder x402 v2 channel only. No address, facilitator, or price is real. Do not send funds."
+    },
+    {
+      "kind": "github-sponsors",
+      "url": "https://github.com/sponsors/MavenRain",
+      "audience": "human",
+      "note": "Human sponsorship channel on GitHub Sponsors."
+    }
+  ]
+}

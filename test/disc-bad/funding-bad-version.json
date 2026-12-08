@@ -1,0 +1,80 @@
+{
+  "$schema": "https://fundingjson.org/schema/v1.1.1.json",
+  "version": "v1.0.0",
+  "entity": {
+    "type": "other",
+    "role": "other",
+    "name": "Example Entity (placeholder, not a real recipient)",
+    "email": "",
+    "description": "Placeholder entity record for notary-lang. No address or payment channel is real. Replace each value before a live deployment.",
+    "webpageUrl": {
+      "url": "https://example.invalid/contact"
+    }
+  },
+  "projects": [
+    {
+      "guid": "notary-lang",
+      "name": "notary-lang",
+      "description": "Domain-specific language for checked off-chain public records with ZK, FHE, MPC, zkVM, and governance proofs.",
+      "webpageUrl": {
+        "url": "https://github.com/MavenRain/notary-lang"
+      },
+      "repositoryUrl": {
+        "url": "https://github.com/MavenRain/notary-lang"
+      },
+      "licenses": [
+        "spdx:MIT",
+        "spdx:Apache-2.0"
+      ],
+      "tags": [
+        "dsl",
+        "zk",
+        "mcp",
+        "x402",
+        "c99"
+      ]
+    }
+  ],
+  "funding": {
+    "channels": [
+      {
+        "guid": "github-sponsors",
+        "type": "payment-provider",
+        "address": "https://github.com/sponsors/MavenRain",
+        "description": "Human sponsorship channel on GitHub Sponsors."
+      },
+      {
+        "guid": "x402-placeholder",
+        "type": "other",
+        "address": "https://example.invalid",
+        "description": "Placeholder x402 v2 channel on Base Sepolia (eip155:84532). This channel is not real. Do not send funds."
+      }
+    ],
+    "plans": [
+      {
+        "guid": "general-sponsorship",
+        "status": "active",
+        "name": "General Sponsorship",
+        "description": "Support notary-lang maintenance through GitHub Sponsors.",
+        "amount": 0,
+        "currency": "USD",
+        "frequency": "other",
+        "channels": [
+          "github-sponsors"
+        ]
+      },
+      {
+        "guid": "x402-pay-per-call",
+        "status": "inactive",
+        "name": "x402 Pay-Per-Call (placeholder)",
+        "description": "Placeholder x402 v2 pay-per-call rates: $0.05 for check-circuit, $0.01 for query-laws, and $0.02 for verify-record-proof. These values are not real. Do not send funds.",
+        "amount": 0,
+        "currency": "USD",
+        "frequency": "other",
+        "channels": [
+          "x402-placeholder"
+        ]
+      }
+    ]
+  }
+}

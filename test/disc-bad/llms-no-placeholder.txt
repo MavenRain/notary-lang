@@ -1,0 +1,42 @@
+# notary-lang
+
+> Domain-specific language for checked off-chain public records with ZK, FHE, MPC, zkVM, and governance proofs.
+
+AI agents can inspect notary-lang through stdio MCP (`langc mcp`) or pay for verification calls through `langc serve` using x402 v2. Every payment value, address, facilitator, and price in this repository is a example and is not real. Do not send funds to any address listed here.
+
+## Docs
+
+- [README](README.md): Overview of notary-lang, its 10 build targets, and its governance workflow.
+- [Specification](SPEC.md): Language specification and core rules.
+- [Agent Guide](AGENTS.md): Instructions for agents that write or edit notary-lang code.
+- [Skill Guide](SKILL.md): Compact agent workflow and checked guest examples.
+- [Plan](docs/PLAN.md): Design rulings, slice plans, and open questions.
+- [Status](docs/STATUS.md): Completed slice status and milestones.
+- [Validation](docs/VALIDATION.md): Gate suites and verification evidence.
+- [Check JSON](docs/CHECK-JSON.md): Schema for notary-check-v1 compiler diagnostics.
+- [Tokens](docs/TOKENS.md): Token budget measurements for agent workflows.
+- [Host Kit](docs/host/README.md): Build and test steps for the tcc-wasm host kit.
+
+## Tools
+
+- [Makefile](Makefile): Build targets for langc and offline verification tools.
+- [MCP Server](src/mcp.c): Stdio JSON-RPC MCP server for check, fmt, query, and callers.
+- [HTTP and x402 Server](src/serve.c): HTTP/1.1 server for free discovery assets and paid verification routes.
+- [x402 Wire Codec](src/x402.c): Strict base64 codec and x402 v2 payment challenge checker.
+
+## Discovery and funding
+
+- [MCP Server Registry Metadata](server.json): MCP registry metadata for the stdio langc mcp server.
+- [OpenAPI Specification](docs/openapi.yaml): OpenAPI 3.1.0 description of free discovery routes and paid x402 v2 routes.
+- [Serve Example Config](docs/serve.example.json): example configuration file for langc serve.
+- [Funding Manifest](funding.json): Funding JSON v1.1.1 manifest with human and example x402 channels.
+- [AI Donate Metadata](.well-known/ai-donate.json): Agent payment policy, example x402 v2 rates, and human sponsor link.
+
+## Optional
+
+- [Original Design Request](design/DESIGN.md): Verbatim initial design request.
+- [Type Formers](formers/FORMERS.md): Reference for the language type formers.
+- [Host Former Status](formers/tcc-wasm.md): Status of type formers on the tcc-wasm host.
+- [Host Capability Probe](probe/CAPABILITY.md): Capability probe results for the host kit.
+- [MIT License](LICENSE-MIT): MIT license text.
+- [Apache 2.0 License](LICENSE-APACHE): Apache License 2.0 text.

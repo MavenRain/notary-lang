@@ -1,0 +1,21 @@
+{
+  "$schema" "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.MavenRain/notary-lang",
+  "description": "No-runtime-error DSL compiler and stdio MCP server for checked circuits, records, and queries.",
+  "version": "s10",
+  "repository": {
+    "url": "https://github.com/MavenRain/notary-lang",
+    "source": "github"
+  },
+  "_meta": {
+    "io.modelcontextprotocol.registry/publisher-provided": {
+      "transport": "stdio",
+      "command": "langc",
+      "args": [
+        "mcp"
+      ],
+      "build": "make build/langc",
+      "protocolVersion": "2025-11-25"
+    }
+  }
+}

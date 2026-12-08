@@ -17,7 +17,7 @@ CIRCUIT = src/front/circuit.c
 FHE = src/front/fhe.c
 MPC = src/front/mpc.c
 GOV = src/gov/model.c src/gov/ga.c src/gov/proof.c src/front/gov.c
-SRC = src/main.c $(FRONT) $(BASE) $(TARGET) $(CIRCUIT) $(FHE) $(MPC) $(GOV) src/fmt.c src/check_json.c src/jsonin.c src/mcp.c
+SRC = src/main.c $(FRONT) $(BASE) $(TARGET) $(CIRCUIT) $(FHE) $(MPC) $(GOV) src/fmt.c src/check_json.c src/jsonin.c src/mcp.c src/serve.c src/x402.c
 FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT)) $(BASE)
 PATH_TOOL = test/pathtool.c $(filter-out src/front/front.c src/front/lower.c,$(FRONT)) $(BASE)
 NOTRAP_TOOL = test/notraptool.c
@@ -39,20 +39,26 @@ FMT_TOOL = test/fmttool.c src/fmt.c src/check_json.c $(filter-out src/front/lowe
 MCP_TOOL = test/mcptool.c src/jsonin.c src/front/base.c
 SKILL_TOOL = test/skilltool.c
 TOK_TOOL = test/toktool.c
+SERVE_TOOL = test/servetool.c src/serve.c src/x402.c src/jsonin.c $(CIRCUIT) $(DB) $(filter-out src/front/lower.c,$(FRONT)) $(BASE)
+DISC_TOOL = test/disctool.c src/jsonin.c src/front/base.c
 HEADERS = $(wildcard src/*.h src/front/*.h src/base/*.h src/db/*.h src/gov/*.h)
 # The SQLite amalgamation probe of slice S1. PIN gives the SQLite version.
 SQLITE_FLAGS = -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DQS=0 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DISABLE_INTRINSIC
 
 .PHONY: build check check-clang clean probe-sqlite
 
-build: build/langc build/fronttool build/pathtool build/notraptool build/ubtool build/esmtool build/dbtool build/sattool build/cirtool build/fhetool build/mpctool build/s7checktool build/rvtool build/rvchecktool build/govchecktool build/govtool build/fmttool build/mcptool build/skilltool build/toktool
+build: build/langc build/fronttool build/pathtool build/notraptool build/ubtool build/esmtool build/dbtool build/sattool build/cirtool build/fhetool build/mpctool build/s7checktool build/rvtool build/rvchecktool build/govchecktool build/govtool build/fmttool build/mcptool build/skilltool build/toktool build/servetool build/disctool
 
 build/domain.c: domain/domain.lang gen/embed.c
 	mkdir -p build
 	$(TCC) -run gen/embed.c domain/domain.lang build/domain.c
 
-build/langc: $(SRC) $(DB) $(HEADERS) build/domain.c build/probe/sqlite3-cc.o
-	$(CC) $(CFLAGS) $(TCC_FLAGS) -Ivendor/sqlite -o build/langc $(SRC) $(DB) build/domain.c build/probe/sqlite3-cc.o "$(TCC_HOME)/lib/libtcc.a"
+build/serve_assets.c: docs/openapi.yaml llms.txt .well-known/ai-donate.json gen/embed_assets.c
+	mkdir -p build
+	$(TCC) -run gen/embed_assets.c build/serve_assets.c docs/openapi.yaml llms.txt .well-known/ai-donate.json
+
+build/langc: $(SRC) $(DB) $(HEADERS) build/domain.c build/serve_assets.c build/probe/sqlite3-cc.o
+	$(CC) $(CFLAGS) $(TCC_FLAGS) -Ivendor/sqlite -o build/langc $(SRC) $(DB) build/domain.c build/serve_assets.c build/probe/sqlite3-cc.o "$(TCC_HOME)/lib/libtcc.a"
 
 # The tcc object of build/probe/sqlite3.o is ELF; the $(CC) link of
 # build/langc takes this Mach-O object.
@@ -136,6 +142,14 @@ build/toktool: $(TOK_TOOL)
 	mkdir -p build
 	$(TCC) $(CFLAGS) -o build/toktool $(TOK_TOOL)
 
+build/servetool: $(SERVE_TOOL) $(HEADERS) build/domain.c build/serve_assets.c build/probe/sqlite3.o
+	mkdir -p build
+	$(TCC) $(CFLAGS) -Ivendor/sqlite -o build/servetool $(SERVE_TOOL) build/domain.c build/serve_assets.c build/probe/sqlite3.o
+
+build/disctool: $(DISC_TOOL) $(HEADERS)
+	mkdir -p build
+	$(TCC) $(CFLAGS) -o build/disctool $(DISC_TOOL)
+
 build/probe/sqlite3.o: vendor/sqlite/sqlite3.c vendor/sqlite/sqlite3.h
 	mkdir -p build/probe
 	$(TCC) $(SQLITE_FLAGS) -c -o build/probe/sqlite3.o vendor/sqlite/sqlite3.c
@@ -148,8 +162,8 @@ probe-sqlite: build/probe/sqlite-probe
 	trap 'rm -rf "$$tmp"' EXIT; \
 	build/probe/sqlite-probe "$$tmp/notary.db"
 
-check-clang: build/domain.c
-	$(CC) $(CLANG_FLAGS) $(TCC_FLAGS) -Ivendor/sqlite $(SRC) $(DB) build/domain.c
+check-clang: build/domain.c build/serve_assets.c
+	$(CC) $(CLANG_FLAGS) $(TCC_FLAGS) -Ivendor/sqlite $(SRC) $(DB) build/domain.c build/serve_assets.c
 	$(CC) $(CLANG_FLAGS) $(FRONT_TOOL)
 	$(CC) $(CLANG_FLAGS) $(PATH_TOOL)
 	$(CC) $(CLANG_FLAGS) $(NOTRAP_TOOL)
@@ -170,8 +184,10 @@ check-clang: build/domain.c
 	$(CC) $(CLANG_FLAGS) $(MCP_TOOL)
 	$(CC) $(CLANG_FLAGS) $(SKILL_TOOL)
 	$(CC) $(CLANG_FLAGS) $(TOK_TOOL)
+	$(CC) $(CLANG_FLAGS) -Ivendor/sqlite $(SERVE_TOOL) build/domain.c build/serve_assets.c
+	$(CC) $(CLANG_FLAGS) $(DISC_TOOL)
 
-check: build/langc build/fronttool build/pathtool build/notraptool build/ubtool build/esmtool build/dbtool build/sattool build/cirtool build/fhetool build/mpctool build/s7checktool build/rvtool build/rvchecktool build/govchecktool build/govtool build/fmttool build/mcptool build/skilltool build/toktool build/probe/sqlite-probe check-clang
+check: build/langc build/fronttool build/pathtool build/notraptool build/ubtool build/esmtool build/dbtool build/sattool build/cirtool build/fhetool build/mpctool build/s7checktool build/rvtool build/rvchecktool build/govchecktool build/govtool build/fmttool build/mcptool build/skilltool build/toktool build/servetool build/disctool build/probe/sqlite-probe check-clang
 	sh test/gate.sh
 	sh test/review.sh
 	build/fronttool
