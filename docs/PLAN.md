@@ -305,7 +305,8 @@ S5 rulings (`notary-lang-work/USER-ASK.md`): Q-S5-1 accepts the S4 pin and
 adds `.kanon-replies/` to `.gitignore`. Q-S5-2 emits the current IR only
 on the 4 targets; the S4 base types stay refused on each target. Q-S5-3
 gives `langc build PROG {-o|--c99|--esm|--native} OUT`, one target for
-each call, and `$(CC)` links `build/langc` with `libtcc.a`. Q-S5-4 gives
+each call. Its original `$(CC)` host link has since been replaced by
+TinyCC with the ELF archive `libtcc-tiny.a` (see `PIN`). Q-S5-4 gives
 the C tools `build/ubtool` and `build/esmtool`, one clang UBSan grid run
 and the 4-way grid. S5 mutants (`notary-lang-work/s5/u5-mutants.md`): 27
 KILLED, 1 EQUIVALENT (`M1`, `nl_add` without `BigInt.asUintN`).

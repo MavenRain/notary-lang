@@ -168,9 +168,10 @@ Status 2026-12-04 (S5): Q-S5-1 to Q-S5-4 are ruled. S5 adds the C99
 (`--c99`), native via in-process libtcc (`--native`) and ES module
 (`--esm`) targets alongside Wasm (`-o`), with `build/ubtool`,
 `build/esmtool`, clang UBSan and the 5-way differential grid (2001 cases
-x 5 targets, 0 mismatches, extended with RISC-V in S8). `build/langc`
-links with `$(CC)` against `build/probe/sqlite3-cc.o` and `libtcc.a`;
-the 7 tools stay on `$(TCC)`. 27 of 27 non-equivalent S5 mutants are
+x 5 targets, 0 mismatches, extended with RISC-V in S8). In S5, `$(CC)`
+linked `build/langc` with a separate SQLite object and Mach-O `libtcc.a`.
+TinyCC now links the host with the probe's `build/probe/sqlite3.o`
+and ELF `libtcc-tiny.a` (see `PIN`). 27 of 27 non-equivalent S5 mutants are
 killed (1 equivalent, `M1`). The S1 probe baseline stays as recorded
 below.
 

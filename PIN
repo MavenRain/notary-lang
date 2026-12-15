@@ -1,5 +1,11 @@
 tcc -v: tcc version 0.9.28rc 2026-09-04 mob@0fb54300 (AArch64 Darwin)
 tcc path: /Users/oobi/.local/bin/tcc
+libtcc revision: 0fb54300b56512754221d80adda85ddb9815bceb
+libtcc build: ./configure --cc=tcc --prefix="$HOME/.local" followed by make GITHASH=no ONE_SOURCE=yes libtcc.a
+libtcc archive: /Users/oobi/.local/lib/libtcc-tiny.a (808900 bytes, ELF 64-bit arm64 object)
+libtcc archive SHA-256: 1bca183044163e51e760588c3ebcc530f4f65abc2a18a3651fd3d4af4f2d88c0
+libtcc header: /Users/oobi/.local/include/libtcc.h
+libtcc runtime dir: /Users/oobi/.local/lib/tcc
 node --version: v23.10.0
 wasm-validate --version: 1.0.39
 wasm-objdump --version: 1.0.39

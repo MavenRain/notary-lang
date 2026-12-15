@@ -35,6 +35,30 @@ rows. The gate has 3 emit modules, 2 bit-exact repeat runs, 2 good and
 pinned outputs for Governance.
 `docs/PLAN.md` holds the rulings, the slices and the open questions.
 
+## Building the compiler
+
+`make build` uses TinyCC for the compiler, SQLite and all tools. Use the
+`tcc` revision in [PIN](PIN) on your PATH with its header and runtime
+installed under `$HOME/.local` (override with `TCC_HOME`).
+
+On Apple Silicon, TinyCC links ELF objects into a native executable.
+It needs a matching ELF archive of libtcc. To build it once, start in a
+clean checkout of the pinned TinyCC revision and run
+
+```sh
+./configure --cc=tcc --prefix="$HOME/.local"
+make GITHASH=no ONE_SOURCE=yes libtcc.a
+cp -n libtcc.a "$HOME/.local/lib/libtcc-tiny.a"
+```
+
+This leaves any existing Mach-O `libtcc.a` in place. To use a different
+ELF archive, run `make -B build TCC_LIB=/absolute/path/to/libtcc.a` in
+this project and keep `TCC_LIB` set for subsequent builds.
+
+`make check-tcc` checks that the build recipes do not use `CC`.
+`make check` also runs independent Clang syntax checks and compares the
+generated C99 under TinyCC, Clang and Clang with UBSan.
+
 ## When to use notary-lang
 
 | Use it when | Use something else when |

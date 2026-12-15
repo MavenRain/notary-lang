@@ -518,11 +518,11 @@ tree bytes and the 32-byte hash of its type. `test/gate.sh` prints
 `db rows: 21 checked`. The S1 probe baseline above (`foreign_keys 0`) does
 not change: the probe opens a connection without the pragma.
 
-S5 changes the host build of `build/langc` only (Q-S5-3). The libtcc
-archive `libtcc.a` holds Mach-O objects, and a TinyCC link of it fails.
-Thus `$(CC)` links `build/langc` with `libtcc.a` and
-`build/probe/sqlite3-cc.o` (the same SQLite amalgamation, compiled by
-`$(CC)`). All other tools stay on TinyCC.
+TinyCC builds all tools and links `build/langc` with the SQLite probe's
+`build/probe/sqlite3.o` and the ELF archive `libtcc-tiny.a` (see `PIN`).
+This supersedes the S5 host link (Q-S5-3), which required a separate
+SQLite object because the installed `libtcc.a` held Mach-O objects.
+Clang is used only for validation.
 
 Each Wasm module in the differential gate (`test/gate.sh`) passes
 `wasm-validate`, `wasm-objdump -x` and the opcode scan in
@@ -536,8 +536,8 @@ the gate. Kit rule R2 prohibits
 programs from declaring axioms.
 
 S6 adds two tools on TinyCC: `build/sattool` (`test/sattool.c`) and
-`build/cirtool` (`test/cirtool.c`). `build/langc` keeps the `$(CC)` link
-of S5. The circuit rows of `test/gate.sh` are: 2 circuit lowerings, 16
+`build/cirtool` (`test/cirtool.c`). The circuit rows of `test/gate.sh`
+include 2 circuit lowerings, 16
 circuit refusals (`test/circuit-bad/`), 6 PLONKish circuits and 6 AIR
 circuits with each witness `ok` in `build/sattool`, 14 sat bad rows
 (`test/satcheck/`), 15 air bad rows (`test/aircheck/`), the guest grid

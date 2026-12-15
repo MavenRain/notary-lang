@@ -2,13 +2,14 @@
 # the kernel of rampart-lang b935f1a (which is pontoon-lang a82331d).
 # See README.md.
 TCC ?= tcc
+# Only the independent syntax checks use CC.
 CC ?= cc
 CFLAGS = -std=c99 -Wall -Werror -Isrc
 CLANG_FLAGS = -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only -Isrc
-# libtcc for langc build --native (S5 Q-S5-3, agent-lang D5). libtcc.a holds
-# Mach-O objects, so $(CC) links build/langc; TCC_LIB_DIR holds libtcc1.a and
-# include/.
+# TinyCC links ELF objects into a native executable on Darwin.
 TCC_HOME ?= $(HOME)/.local
+TCC_LIB ?= $(TCC_HOME)/lib/libtcc-tiny.a
+TCC_INPUTS = $(TCC_LIB) $(TCC_HOME)/include/libtcc.h Makefile
 TCC_FLAGS = -I"$(TCC_HOME)/include" -DTCC_LIB_DIR='"$(TCC_HOME)/lib/tcc"'
 BASE = src/db/fr.c src/db/poseidon2.c src/db/tree.c src/base/field.c src/base/sha256.c src/base/merkle.c
 FRONT = src/front/base.c src/front/lexer.c src/front/parser.c src/front/front.c src/front/eval.c src/front/check.c src/front/lower.c
@@ -57,14 +58,13 @@ build/serve_assets.c: docs/openapi.yaml llms.txt .well-known/ai-donate.json gen/
 	mkdir -p build
 	$(TCC) -run gen/embed_assets.c build/serve_assets.c docs/openapi.yaml llms.txt .well-known/ai-donate.json
 
-build/langc: $(SRC) $(DB) $(HEADERS) build/domain.c build/serve_assets.c build/probe/sqlite3-cc.o
-	$(CC) $(CFLAGS) $(TCC_FLAGS) -Ivendor/sqlite -o build/langc $(SRC) $(DB) build/domain.c build/serve_assets.c build/probe/sqlite3-cc.o "$(TCC_HOME)/lib/libtcc.a"
+ifeq ($(wildcard $(TCC_LIB)),)
+$(TCC_LIB):
+	$(error Missing $@. See README.md for the TinyCC archive build or set TCC_LIB)
+endif
 
-# The tcc object of build/probe/sqlite3.o is ELF; the $(CC) link of
-# build/langc takes this Mach-O object.
-build/probe/sqlite3-cc.o: vendor/sqlite/sqlite3.c vendor/sqlite/sqlite3.h
-	mkdir -p build/probe
-	$(CC) $(SQLITE_FLAGS) -w -c -o build/probe/sqlite3-cc.o vendor/sqlite/sqlite3.c
+build/langc: $(SRC) $(DB) $(HEADERS) build/domain.c build/serve_assets.c build/probe/sqlite3.o $(TCC_INPUTS)
+	$(TCC) $(CFLAGS) $(TCC_FLAGS) -Ivendor/sqlite -o build/langc $(SRC) $(DB) build/domain.c build/serve_assets.c build/probe/sqlite3.o "$(TCC_LIB)"
 
 build/fronttool: $(FRONT_TOOL) $(HEADERS)
 	mkdir -p build
@@ -161,6 +161,13 @@ probe-sqlite: build/probe/sqlite-probe
 	@tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/notary-sqlite.XXXXXXXX") || exit; \
 	trap 'rm -rf "$$tmp"' EXIT; \
 	build/probe/sqlite-probe "$$tmp/notary.db"
+
+# Expand every build recipe, including up-to-date targets, with CC forbidden.
+.PHONY: check-tcc
+check-tcc:
+	@$(MAKE) -nB 'CC=$$(error CC is reserved for validation)' build build/probe/sqlite-probe >/dev/null
+
+check: check-tcc
 
 check-clang: build/domain.c build/serve_assets.c
 	$(CC) $(CLANG_FLAGS) $(TCC_FLAGS) -Ivendor/sqlite $(SRC) $(DB) build/domain.c build/serve_assets.c
