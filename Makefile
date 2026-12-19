@@ -46,7 +46,7 @@ HEADERS = $(wildcard src/*.h src/front/*.h src/base/*.h src/db/*.h src/gov/*.h)
 # The SQLite amalgamation probe of slice S1. PIN gives the SQLite version.
 SQLITE_FLAGS = -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DQS=0 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DISABLE_INTRINSIC
 
-.PHONY: build check check-clang clean probe-sqlite
+.PHONY: build check check-required check-clang clean probe-sqlite
 
 build: build/langc build/fronttool build/pathtool build/notraptool build/ubtool build/esmtool build/dbtool build/sattool build/cirtool build/fhetool build/mpctool build/s7checktool build/rvtool build/rvchecktool build/govchecktool build/govtool build/fmttool build/mcptool build/skilltool build/toktool build/servetool build/disctool
 
@@ -199,6 +199,12 @@ check: build/langc build/fronttool build/pathtool build/notraptool build/ubtool 
 	sh test/review.sh
 	build/fronttool
 	build/pathtool
+	@-$(if $(shell /usr/bin/which ../warrant-gate/build/warrant-advisory),\
+		../warrant-gate/build/warrant-advisory notary,\
+		echo 'WARNING Warrant notary advisory UNAVAILABLE (build ../warrant-gate first).')
+
+check-required: check
+	@../errand-lang/build/langc run ../warrant-gate/required.lang enforce notary
 
 clean:
 	rm -rf build

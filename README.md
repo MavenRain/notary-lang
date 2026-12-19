@@ -59,6 +59,35 @@ this project and keep `TCC_LIB` set for subsequent builds.
 `make check` also runs independent Clang syntax checks and compares the
 generated C99 under TinyCC, Clang and Clang with UBSan.
 
+### Optional Warrant check
+
+After the ordinary checks pass, `make check` runs the trusted sibling
+`../warrant-gate/build/warrant-advisory notary` if available. It checks
+four C helpers emitted by the Notary compiler. A warning leaves the
+consumer result unchanged. `make build` has no Warrant dependency.
+
+For `UNAVAILABLE`, use sibling directories named `errand-lang`, `notary-lang`,
+`warrant-lang` and `warrant-gate`. Follow the pinned toolchain instructions
+in `../warrant-gate/README.md` and run `make build` in `../warrant-gate`.
+For `FAILED or INCONCLUSIVE`, run `build/warrant-gate check notary` there
+and inspect the first `BLOCK` or host error. This manual command exits
+nonzero on failure.
+
+### Required Warrant check for changes
+
+Run `make check-required` here before submitting changes. It runs the
+ordinary suite and advisory first, then uses the sibling Errand compiler
+to enforce the [gate's selection rules](../warrant-gate/README.md#required-checks-for-pending-changes)
+across the four sibling Git checkouts. Build changed compilers first.
+Shared emitter changes require both producers. An unavailable or
+inconclusive required check fails Make.
+
+Expect a zero exit and a final `VERIFIED working tree` line for affected
+changes. `UNAFFECTED` means no proof ran in the required step. Selection
+includes staged, unstaged and nonignored untracked changes against each
+local `HEAD`. The result covers the working files only. Resolve mixed
+staged and unstaged versions of the same file before running the target.
+
 ## When to use notary-lang
 
 | Use it when | Use something else when |
